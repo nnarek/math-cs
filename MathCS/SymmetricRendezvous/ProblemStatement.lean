@@ -153,7 +153,7 @@ theorem minimax_eq_uniform_of_sym (σ : Strategy)
   rw [hbal, max_self]
   have h2 : (2 : ENNReal) ≠ 0 := by norm_num
   have h2top : (2 : ENNReal) ≠ ⊤ := by norm_num
-  rw [← two_mul, ENNReal.mul_div_cancel_left h2 h2top]
+  rw [← two_mul, mul_comm (2 : ENNReal), ENNReal.mul_div_cancel_right h2 h2top]
 
 /-- The undirected symmetric rendezvous value `R^s` (Alpern 1995):
 infimum of `minimaxTime σ` over all randomized strategies `σ`. -/

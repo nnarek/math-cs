@@ -1,5 +1,6 @@
 import MathCS.TreeCutting.ProblemStatement
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
+import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
 import Mathlib.Order.LiminfLimsup
 
 /-!
@@ -125,7 +126,6 @@ theorem backward_flow_duality
                 if sched.t v ≤ sched.t v' then μ u v' * sched.w u v else 0)
       · refine Finset.sum_congr rfl (fun v _ => ?_)
         rw [Finset.sum_mul, Finset.sum_filter]
-        refine Finset.sum_congr rfl (fun v' _ => by split_ifs <;> ring)
       · rw [Finset.sum_comm]
         refine Finset.sum_congr rfl (fun v' _ => ?_)
         rw [Finset.mul_sum, Finset.sum_filter, Finset.sum_filter]
@@ -139,12 +139,12 @@ theorem backward_flow_duality
       · refine mul_le_mul_of_nonneg_left ?_ (hμ_nonneg u v')
         have hsub : (mooreNeighbors u).filter (fun x => x ∈ S ∧ sched.t x ≤ sched.t v')
             ⊆ (mooreNeighbors u).filter (fun x => sched.t x ≤ sched.t v') :=
-          Finset.filter_subset_filter _ (fun _ h => h.2)
+          fun x hx => Finset.mem_filter.2 ⟨(Finset.mem_filter.1 hx).1, (Finset.mem_filter.1 hx).2.2⟩
         exact le_trans (Finset.sum_le_sum_of_subset_of_nonneg hsub (fun x _ _ => sched.w_nonneg u x))
           (sched.edf_cap u v' hord)
-      · push_neg at hord
+      · rw [not_le] at hord
         rw [hμ_causal u v' hord]; simp
-    exact le_trans h1 (h2 ▸ h3)
+    exact le_trans h1 (le_trans (le_of_eq h2) h3)
   -- Step 3: Sum over u ∈ U and telescope using flow conservation.
   have h_sum_workers :
       ∑ v ∈ S, α v ≤ ∑ u ∈ U, ∑ v' ∈ mooreNeighbors u, μ u v' * (sched.t v' - sched.t u) := by
@@ -209,7 +209,7 @@ theorem backward_flow_duality
           · simp
           · intro b _ hb; simp [hb]
           · intro h; exact absurd hvStar h
-  exact le_trans h_sum_workers (h_telescope ▸ h_final)
+  exact le_trans h_sum_workers (h_telescope.trans_le h_final)
 
 /-! ### 2. Bathtub Integral Inequality & Laplace Worker-Output Bound (Fully Proved) -/
 
@@ -232,6 +232,9 @@ theorem bathtub_laplace_lower_bound
   have haT : a ≤ T := by
     have : 0 < 1 / M := div_pos one_pos hM
     linarith
+  have haI : a ∈ uIcc 0 T := mem_uIcc_of_le ha0 haT
+  have hsub0 : uIcc 0 a ⊆ uIcc 0 T := uIcc_subset_uIcc left_mem_uIcc haI
+  have hsubT : uIcc a T ⊆ uIcc 0 T := uIcc_subset_uIcc haI right_mem_uIcc
   have h_eval :
       ∫ t in a..T, Real.exp (-lam * t) * M
         = (M / lam) * (Real.exp (lam / M) - 1) * Real.exp (-lam * T) := by
@@ -240,12 +243,12 @@ theorem bathtub_laplace_lower_bound
       intro t _
       have h1 : HasDerivAt (fun x => -lam * x) (-lam) t := by
         simpa using (hasDerivAt_id t).const_mul (-lam)
-      have h2 := (Real.hasDerivAt_exp (-lam * t)).comp t h1
+      have h2 := h1.exp
       have h3 := h2.const_mul (-(M / lam))
-      convert h3 using 1
+      refine h3.congr_deriv ?_
       field_simp [hlam.ne']
-      ring
-    rw [intervalIntegral.integral_eq_sub_of_hasDerivAt hderiv (by fun_prop)]
+    rw [intervalIntegral.integral_eq_sub_of_hasDerivAt hderiv
+      ((by fun_prop : Continuous (fun t => Real.exp (-lam * t) * M)).intervalIntegrable a T)]
     have hexp : Real.exp (-lam * a) = Real.exp (lam / M) * Real.exp (-lam * T) := by
       rw [← Real.exp_add]
       congr 1
@@ -258,15 +261,14 @@ theorem bathtub_laplace_lower_bound
   have hsplit_c :
       (∫ t in (0 : ℝ)..a, c t) + (∫ t in a..T, c t) = 1 := by
     rw [intervalIntegral.integral_add_adjacent_intervals
-      (hc_int.mono_set (uIcc_subset_uIcc_right haT))
-      (hc_int.mono_set (uIcc_subset_uIcc_left ha0)), hc_unit]
+      (hc_int.mono_set hsub0) (hc_int.mono_set hsubT), hc_unit]
   have h1 :
       Real.exp (-lam * a) * (∫ t in (0 : ℝ)..a, c t)
         ≤ ∫ t in (0 : ℝ)..a, Real.exp (-lam * t) * c t := by
     rw [← intervalIntegral.integral_const_mul]
     refine intervalIntegral.integral_mono_on ha0
-      ((hc_int.mono_set (uIcc_subset_uIcc_right haT)).const_mul _)
-      (IntervalIntegrable.mul_continuousOn (by fun_prop) (hc_int.mono_set (uIcc_subset_uIcc_right haT))) ?_
+      ((hc_int.mono_set hsub0).const_mul _)
+      (IntervalIntegrable.continuousOn_mul (hc_int.mono_set hsub0) (by fun_prop)) ?_
     intro t ht
     have hct : 0 ≤ c t := hc_nonneg t ⟨ht.1, le_trans ht.2 haT⟩
     have hex : Real.exp (-lam * a) ≤ Real.exp (-lam * t) :=
@@ -277,9 +279,9 @@ theorem bathtub_laplace_lower_bound
         ≤ Real.exp (-lam * a) * ∫ t in a..T, (M - c t) := by
     rw [← intervalIntegral.integral_const_mul]
     have hMc : IntervalIntegrable (fun t => M - c t) volume a T :=
-      intervalIntegrable_const.sub (hc_int.mono_set (uIcc_subset_uIcc_left ha0))
+      intervalIntegrable_const.sub (hc_int.mono_set hsubT)
     refine intervalIntegral.integral_mono_on haT
-      (IntervalIntegrable.mul_continuousOn (by fun_prop) hMc)
+      (IntervalIntegrable.continuousOn_mul hMc (by fun_prop))
       (hMc.const_mul _) ?_
     intro t ht
     have hdiff : 0 ≤ M - c t := sub_nonneg.2 (hc_le t ⟨le_trans ha0 ht.1, ht.2⟩)
@@ -287,8 +289,7 @@ theorem bathtub_laplace_lower_bound
       Real.exp_le_exp.2 (by nlinarith [ht.1])
     exact mul_le_mul_of_nonneg_right hex hdiff
   have hmass : ∫ t in a..T, (M - c t) = ∫ t in (0 : ℝ)..a, c t := by
-    rw [intervalIntegral.integral_sub intervalIntegrable_const
-      (hc_int.mono_set (uIcc_subset_uIcc_left ha0)),
+    rw [intervalIntegral.integral_sub intervalIntegrable_const (hc_int.mono_set hsubT),
       intervalIntegral.integral_const, smul_eq_mul]
     have hMa : (T - a) * M = 1 := by dsimp [a]; field_simp [hM.ne']; ring
     linarith
@@ -297,10 +298,9 @@ theorem bathtub_laplace_lower_bound
         = (∫ t in (0 : ℝ)..a, Real.exp (-lam * t) * c t) +
           (∫ t in a..T, Real.exp (-lam * t) * c t) := by
     have htot : IntervalIntegrable (fun t => Real.exp (-lam * t) * c t) volume 0 T :=
-      IntervalIntegrable.mul_continuousOn (by fun_prop) hc_int
+      IntervalIntegrable.continuousOn_mul hc_int (by fun_prop)
     rw [intervalIntegral.integral_add_adjacent_intervals
-      (htot.mono_set (uIcc_subset_uIcc_right haT))
-      (htot.mono_set (uIcc_subset_uIcc_left ha0))]
+      (htot.mono_set hsub0) (htot.mono_set hsubT)]
   have hsub_exp :
       ∫ t in a..T, Real.exp (-lam * t) * (M - c t)
         = (∫ t in a..T, Real.exp (-lam * t) * M) -
@@ -308,10 +308,12 @@ theorem bathtub_laplace_lower_bound
     have h_eq : (fun t => Real.exp (-lam * t) * (M - c t))
         = (fun t => Real.exp (-lam * t) * M - Real.exp (-lam * t) * c t) := by
       funext t; ring
-    rw [h_eq, intervalIntegral.integral_sub]
-    · exact (by fun_prop : Continuous (fun t => Real.exp (-lam * t) * M)).intervalIntegrable a T
-    · exact IntervalIntegrable.mul_continuousOn (by fun_prop)
-        (hc_int.mono_set (uIcc_subset_uIcc_left ha0))
+    have hf : IntervalIntegrable (fun t => Real.exp (-lam * t) * M) volume a T :=
+      (by fun_prop : Continuous (fun t => Real.exp (-lam * t) * M)).intervalIntegrable a T
+    have hg : IntervalIntegrable (fun t => Real.exp (-lam * t) * c t) volume a T :=
+      IntervalIntegrable.continuousOn_mul (hc_int.mono_set hsubT) (by fun_prop)
+    rw [h_eq, intervalIntegral.integral_sub hf hg]
+  rw [hmass] at h2
   linarith
 
 /--
@@ -327,8 +329,8 @@ lemma laplace_worker_output_le {lam t0 T : ℝ} (hlam : 0 < lam) (ht0 : 0 ≤ t0
       ∫ t in t0..T, Real.exp (-lam * t) * r t
         ≤ ∫ t in t0..T, Real.exp (-lam * t) := by
     refine intervalIntegral.integral_mono_on hle
-      (IntervalIntegrable.mul_continuousOn (by fun_prop) hr_int)
-      (by fun_prop : Continuous (fun t => Real.exp (-lam * t))).intervalIntegrable ?_
+      (IntervalIntegrable.continuousOn_mul hr_int (by fun_prop))
+      ((by fun_prop : Continuous (fun t => Real.exp (-lam * t))).intervalIntegrable t0 T) ?_
     intro t ht
     calc Real.exp (-lam * t) * r t
         ≤ Real.exp (-lam * t) * 1 := mul_le_mul_of_nonneg_left (hr_le t ht) (Real.exp_nonneg _)
@@ -341,10 +343,11 @@ lemma laplace_worker_output_le {lam t0 T : ℝ} (hlam : 0 < lam) (ht0 : 0 ≤ t0
       intro t _
       have ha : HasDerivAt (fun x => -lam * x) (-lam) t := by
         simpa using (hasDerivAt_id t).const_mul (-lam)
-      have hb := ((Real.hasDerivAt_exp (-lam * t)).comp t ha).neg.div_const lam
-      convert hb using 1
+      have hb := ((ha.exp).neg).div_const lam
+      refine hb.congr_deriv ?_
       field_simp [hlam.ne']
-    rw [intervalIntegral.integral_eq_sub_of_hasDerivAt hderiv (by fun_prop)]
+    rw [intervalIntegral.integral_eq_sub_of_hasDerivAt hderiv
+      ((by fun_prop : Continuous (fun t => Real.exp (-lam * t))).intervalIntegrable t0 T)]
     ring
   have h3 : (Real.exp (-lam * t0) - Real.exp (-lam * T)) / lam ≤ Real.exp (-lam * t0) / lam := by
     apply div_le_div_of_nonneg_right _ hlam.le
@@ -402,8 +405,7 @@ theorem liminf_T_square_div_ge_opt :
       ≤ Filter.liminf (fun n : ℕ => T_square n / (n : ℝ)) atTop := by
   apply liminf_T_square_div_ge
   · norm_num
-  · have hexp : 1 + (2817832 / 1000000 : ℝ) / 3 ≤ Real.exp ((2817832 / 1000000 : ℝ) / 3) :=
-      Real.add_one_le_exp _
+  · have hexp := Real.add_one_le_exp ((2817832 / 1000000 : ℝ) / 3)
     linarith
 
 end TreeCutting

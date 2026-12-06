@@ -127,8 +127,8 @@ lemma envLeftPos_eq_zero_or_exists {N : ℕ} (Y : StrategyN N) (t : ℕ) :
       intro acc
       rcases ih (min acc (posAt (Y hd) t)) with h1 | ⟨i, hi, h2⟩
       · rcases le_total acc (posAt (Y hd) t) with hle | hle
-        · left; rw [h1, min_eq_left hle]
-        · right; exact ⟨hd, List.mem_cons_self _ _, by rw [h1, min_eq_right hle]⟩
+        · left; simp only [List.foldl_cons]; rw [h1, min_eq_left hle]
+        · right; exact ⟨hd, List.mem_cons_self, by simp only [List.foldl_cons]; rw [h1, min_eq_right hle]⟩
       · right; exact ⟨i, List.mem_cons_of_mem _ hi, h2⟩
   rcases h (List.finRange N) 0 with h0 | ⟨i, _, hi⟩
   · exact Or.inl h0
@@ -146,8 +146,8 @@ lemma envRightPos_eq_zero_or_exists {N : ℕ} (Y : StrategyN N) (t : ℕ) :
       intro acc
       rcases ih (max acc (posAt (Y hd) t)) with h1 | ⟨i, hi, h2⟩
       · rcases le_total acc (posAt (Y hd) t) with hle | hle
-        · right; exact ⟨hd, List.mem_cons_self _ _, by rw [h1, max_eq_right hle]⟩
-        · left; rw [h1, max_eq_left hle]
+        · right; exact ⟨hd, List.mem_cons_self, by simp only [List.foldl_cons]; rw [h1, max_eq_right hle]⟩
+        · left; simp only [List.foldl_cons]; rw [h1, max_eq_left hle]
       · right; exact ⟨i, List.mem_cons_of_mem _ hi, h2⟩
   rcases h (List.finRange N) 0 with h0 | ⟨i, _, hi⟩
   · exact Or.inl h0
@@ -326,26 +326,23 @@ lemma agentCompletion_even (w : ParityTraj) (x : ℤ) (t₀ : ℕ)
   by_cases hpos : posAt w t = 0
   · rw [hpos, Int.natAbs_zero, add_zero]
     by_contra hodd
-    have ht_odd : t % 2 = 1 := by omega
-    have hge : t₀ + x.natAbs ≤ t := by
-      rw [hpos] at hcone; simp only [zero_sub, abs_neg] at hcone; omega
-    have hgt : t₀ + x.natAbs < t := by omega
+    have hgt : t₀ + x.natAbs < t := by
+      rw [hpos, zero_sub, abs_neg, Int.abs_eq_natAbs] at hcone; omega
     have ht1 : 1 ≤ t := by omega
-    -- Inspect `posAt w (t - 1)`
     by_cases hprev : posAt w (t - 1) = 0
     · have hcone' : |posAt w (t - 1) - x| ≤ ((t - 1 : ℕ) : ℤ) - (t₀ : ℤ) := by
-        rw [hprev]; simp only [zero_sub, abs_neg]; omega
+        rw [hprev, zero_sub, abs_neg, Int.abs_eq_natAbs]; omega
       have hle := agentCompletion_le_of_intercept w x t₀ (t - 1) (by omega) hcone'
       rw [← hEq] at hle
       simp only [returnCostAt, hpos, hprev, Int.natAbs_zero, add_zero] at hle
       omega
     · have hstep := posAt_step_bound w (t - 1)
       have hts : t - 1 + 1 = t := Nat.sub_add_cancel ht1
-      rw [hts, hpos] at hstep
+      rw [hts, hpos, zero_sub, abs_neg, Int.abs_eq_natAbs] at hstep
       have habs1 : (posAt w (t - 1)).natAbs = 1 := by omega
-      have hpar := w.parity_away (t - 1) hprev
+      have hpar : posAt w (t - 1) % 2 = ((t - 1 : ℕ) : ℤ) % 2 := w.parity_away (t - 1) hprev
       omega
-  · have hpar := w.parity_away t hpos
+  · have hpar : posAt w t % 2 = (t : ℤ) % 2 := w.parity_away t hpos
     omega
 
 /-- Coverage preservation: if `Y` covers `x`, then `embedTwo N (envLeft Y) (envRight Y)`
@@ -407,16 +404,17 @@ theorem envelope_completion_le {N : ℕ} (hN : 2 ≤ N) (Y : StrategyN N) (x : �
   let tE := firstVisitN E x
   let Tstar := completionTimeN Y x
   rcases envelope_covers_cell hN Y x hcov with ⟨hcovE, htE_le⟩
+  have htE_le' : tE ≤ t₀ := htE_le
   rcases firstVisitN_spec Y x hcov with ⟨_, ⟨i₀, hi₀⟩, _⟩
   apply completionTimeN_le E x Tstar
   intro j
   -- Handle `x = 0` directly: `tE = 0` and every agent is at `0` at `t = 0`.
   by_cases hx0 : x = 0
   · subst hx0
-    have htE0 : tE = 0 := by
+    have htE0 : firstVisitN E 0 = 0 := by
       have hle := (firstVisitN_spec E 0 hcovE).2.2 0 ⟨0, by omega⟩ (posAt_zero _)
       omega
-    have h0 : agentCompletion (E j) 0 tE ≤ returnCostAt (E j) 0 := by
+    have h0 : agentCompletion (E j) 0 (firstVisitN E 0) ≤ returnCostAt (E j) 0 := by
       apply agentCompletion_le_of_intercept
       · omega
       · rw [posAt_zero]; simp [htE0]
@@ -424,16 +422,21 @@ theorem envelope_completion_le {N : ℕ} (hN : 2 ≤ N) (Y : StrategyN N) (x : �
     omega
   -- Now `x ≠ 0`. First establish `t₀ + |x| ≤ Tstar` and parity `(Tstar + t₀ + |x|) % 2 = 0`.
   have hpar_t0 : (t₀ + x.natAbs) % 2 = 0 := by
-    have hp := (Y i₀).parity_away t₀ (by rw [hi₀]; exact hx0)
+    have hne : posAt (Y i₀) (firstVisitN Y x) ≠ 0 := by
+      rw [hi₀]; exact hx0
+    have hp : posAt (Y i₀) (firstVisitN Y x) % 2 = (firstVisitN Y x : ℤ) % 2 :=
+      (Y i₀).parity_away (firstVisitN Y x) hne
     rw [hi₀] at hp
+    show (firstVisitN Y x + x.natAbs) % 2 = 0
     omega
   have hTstar_ge : t₀ + x.natAbs ≤ Tstar := by
     rcases agentCompletion_exists_witness (Y i₀) x t₀ with ⟨t, ht₀, hcone, hEq⟩
-    have hle := agentCompletion_le_completionTimeN Y x i₀
+    have hle : agentCompletion (Y i₀) x t₀ ≤ Tstar := agentCompletion_le_completionTimeN Y x i₀
     have htri : |x| - |posAt (Y i₀) t| ≤ |posAt (Y i₀) t - x| := by
       have := abs_sub_abs_le_abs_sub x (posAt (Y i₀) t)
       rw [abs_sub_comm] at this
       exact this
+    simp only [Int.abs_eq_natAbs] at htri hcone
     simp only [returnCostAt] at hEq
     omega
   have hTstar_even : Tstar % 2 = 0 := by
@@ -445,6 +448,7 @@ theorem envelope_completion_le {N : ℕ} (hN : 2 ≤ N) (Y : StrategyN N) (x : �
       | nil => intro acc ha; exact ha
       | cons hd tl ih =>
         intro acc ha
+        simp only [List.foldl_cons]
         apply ih
         have hhd := agentCompletion_even (Y hd) x t₀ hpar_t0
         rcases le_total acc (agentCompletion (Y hd) x t₀) with hle | hle
@@ -469,25 +473,25 @@ theorem envelope_completion_le {N : ℕ} (hN : 2 ≤ N) (Y : StrategyN N) (x : �
           have htk_le : returnCostAt (Y k) tk ≤ Tstar := by
             rw [htk_eq]; exact agentCompletion_le_completionTimeN Y x k
           simp only [returnCostAt] at htk_le
-          have hlip := posAt_lipschitz (Y k) tm tk
           rcases le_total tk tm with hle | hle
           · -- `tk ≤ tm`: `posAt (Y k) tm ≥ posAt (Y k) tk - (tm - tk)` and `posAt (Y k) tk ≥ x - (tk - t₀)`
-            have h1 : x - ((tk : ℤ) - (t₀ : ℤ)) ≤ posAt (Y k) tk := (abs_le.mp htk_cone).1 |> by omega
+            have hlip := posAt_lipschitz_le (Y k) hle
+            have h1 : x - ((tk : ℤ) - (t₀ : ℤ)) ≤ posAt (Y k) tk := by
+              have := (abs_le.mp htk_cone).1; omega
             have h2 : posAt (Y k) tk - ((tm : ℤ) - (tk : ℤ)) ≤ posAt (Y k) tm := by
               have := (abs_le.mp hlip).1; omega
             omega
           · -- `tm ≤ tk`: `posAt (Y k) tm ≥ posAt (Y k) tk - (tk - tm)` and `tk - posAt (Y k) tk ≤ Tstar`
+            have hlip := posAt_lipschitz_le (Y k) hle
             have h1 : (tk : ℤ) - posAt (Y k) tk ≤ (Tstar : ℤ) := by omega
             have h2 : posAt (Y k) tk - ((tk : ℤ) - (tm : ℤ)) ≤ posAt (Y k) tm := by
-              have := (abs_le.mp hlip).1; omega
+              have := (abs_le.mp hlip).2; omega
             omega
       have hL_nonpos : posAt (envLeft Y) tm ≤ 0 := by
         rw [posAt_envLeft]; exact envLeftPos_nonpos Y tm
-      have hcone : |posAt (envLeft Y) tm - x| ≤ (tm : ℤ) - (tE : ℤ) := by
-        have : |posAt (envLeft Y) tm - x| = x - posAt (envLeft Y) tm := by
-          rw [abs_of_nonpos]; omega
-        rw [this]; omega
-      have hle := agentCompletion_le_of_intercept (envLeft Y) x tE tm (le_trans htE_le htm_ge) hcone
+      have hcone : |posAt (envLeft Y) tm - x| ≤ (tm : ℤ) - (tE : ℤ) :=
+        abs_le.mpr ⟨by omega, by omega⟩
+      have hle := agentCompletion_le_of_intercept (envLeft Y) x tE tm (le_trans htE_le' htm_ge) hcone
       have hcost : returnCostAt (envLeft Y) tm ≤ Tstar := by
         simp only [returnCostAt]; omega
       exact le_trans hle hcost
@@ -497,7 +501,8 @@ theorem envelope_completion_le {N : ℕ} (hN : 2 ≤ N) (Y : StrategyN N) (x : �
         simp only [E, embedTwo] at hk
         split_ifs at hk with hk0 hk1
         · exact hk
-        · have hnn : 0 ≤ posAt (envRight Y) tE := by rw [posAt_envRight]; exact envRightPos_nonneg Y tE
+        · have hk' : posAt (envRight Y) tE = x := hk
+          have hnn : 0 ≤ posAt (envRight Y) tE := by rw [posAt_envRight]; exact envRightPos_nonneg Y tE
           omega
         · rw [posAt_idle] at hk; exact absurd hk.symm hx0
       have hle := agentCompletion_le_of_intercept (envLeft Y) x tE tE le_rfl (by rw [hvisit]; simp)
@@ -519,24 +524,23 @@ theorem envelope_completion_le {N : ℕ} (hN : 2 ≤ N) (Y : StrategyN N) (x : �
           have htk_le : returnCostAt (Y k) tk ≤ Tstar := by
             rw [htk_eq]; exact agentCompletion_le_completionTimeN Y x k
           simp only [returnCostAt] at htk_le
-          have hlip := posAt_lipschitz (Y k) tm tk
           rcases le_total tk tm with hle | hle
-          · have h1 : posAt (Y k) tk ≤ x + ((tk : ℤ) - (t₀ : ℤ)) := by
+          · have hlip := posAt_lipschitz_le (Y k) hle
+            have h1 : posAt (Y k) tk ≤ x + ((tk : ℤ) - (t₀ : ℤ)) := by
               have := (abs_le.mp htk_cone).2; omega
             have h2 : posAt (Y k) tm ≤ posAt (Y k) tk + ((tm : ℤ) - (tk : ℤ)) := by
               have := (abs_le.mp hlip).2; omega
             omega
-          · have h1 : (tk : ℤ) + posAt (Y k) tk ≤ (Tstar : ℤ) := by omega
+          · have hlip := posAt_lipschitz_le (Y k) hle
+            have h1 : (tk : ℤ) + posAt (Y k) tk ≤ (Tstar : ℤ) := by omega
             have h2 : posAt (Y k) tm ≤ posAt (Y k) tk + ((tk : ℤ) - (tm : ℤ)) := by
-              have := (abs_le.mp hlip).2; omega
+              have := (abs_le.mp hlip).1; omega
             omega
       have hR_nonneg : 0 ≤ posAt (envRight Y) tm := by
         rw [posAt_envRight]; exact envRightPos_nonneg Y tm
-      have hcone : |posAt (envRight Y) tm - x| ≤ (tm : ℤ) - (tE : ℤ) := by
-        have : |posAt (envRight Y) tm - x| = posAt (envRight Y) tm - x := by
-          rw [abs_of_nonneg]; omega
-        rw [this]; omega
-      have hle := agentCompletion_le_of_intercept (envRight Y) x tE tm (le_trans htE_le htm_ge) hcone
+      have hcone : |posAt (envRight Y) tm - x| ≤ (tm : ℤ) - (tE : ℤ) :=
+        abs_le.mpr ⟨by omega, by omega⟩
+      have hle := agentCompletion_le_of_intercept (envRight Y) x tE tm (le_trans htE_le' htm_ge) hcone
       have hcost : returnCostAt (envRight Y) tm ≤ Tstar := by
         simp only [returnCostAt]; omega
       exact le_trans hle hcost
@@ -545,7 +549,8 @@ theorem envelope_completion_le {N : ℕ} (hN : 2 ≤ N) (Y : StrategyN N) (x : �
         rcases firstVisitN_spec E x hcovE with ⟨_, ⟨k, hk⟩, _⟩
         simp only [E, embedTwo] at hk
         split_ifs at hk with hk0 hk1
-        · have hnp : posAt (envLeft Y) tE ≤ 0 := by rw [posAt_envLeft]; exact envLeftPos_nonpos Y tE
+        · have hk' : posAt (envLeft Y) tE = x := hk
+          have hnp : posAt (envLeft Y) tE ≤ 0 := by rw [posAt_envLeft]; exact envLeftPos_nonpos Y tE
           omega
         · exact hk
         · rw [posAt_idle] at hk; exact absurd hk.symm hx0
@@ -554,11 +559,10 @@ theorem envelope_completion_le {N : ℕ} (hN : 2 ≤ N) (Y : StrategyN N) (x : �
         simp only [returnCostAt, hvisit]; omega
       exact le_trans hle hcost
   · -- Agents `2, ..., N-1`: `idleTraj` (always at `0`, met when finder returns at `tE + |x|`).
-    let t_ret := tE + x.natAbs
-    have hle := agentCompletion_le_of_intercept idleTraj x tE t_ret (Nat.le_add_right _ _) (by
-      rw [posAt_idle]; simp only [zero_sub, abs_neg]; omega)
-    have hcost : returnCostAt idleTraj t_ret ≤ Tstar := by
-      simp only [returnCostAt, posAt_idle, Int.natAbs_zero, add_zero, t_ret]
+    have hle := agentCompletion_le_of_intercept idleTraj x tE (tE + x.natAbs) (Nat.le_add_right _ _) (by
+      rw [posAt_idle]; simp only [zero_sub, abs_neg, Int.abs_eq_natAbs]; omega)
+    have hcost : returnCostAt idleTraj (tE + x.natAbs) ≤ Tstar := by
+      simp only [returnCostAt, posAt_idle, Int.natAbs_zero, add_zero]
       omega
     exact le_trans hle hcost
 
@@ -573,7 +577,7 @@ theorem envelope_dominates_N_agents {bounds : ℤ × ℤ} {N : ℕ} (hN : 2 ≤ 
   let E := embedTwo N (envLeft Y) (envRight Y)
   refine ⟨fun x hx => (envelope_covers_cell hN Y x (hcov x hx)).1, ?_⟩
   have hlist : ∀ l : List ℤ,
-      (∀ x ∈ l, x ∈ List.Ico bounds.1 (bounds.2 + 1)) →
+      (∀ x ∈ l, x ∈ Int.range bounds.1 (bounds.2 + 1)) →
       (l.map (fun x => D.prob x * (completionTimeN E x : ℚ))).sum ≤
       (l.map (fun x => D.prob x * (completionTimeN Y x : ℚ))).sum := by
     intro l
@@ -589,13 +593,13 @@ theorem envelope_dominates_N_agents {bounds : ℤ × ℤ} {N : ℕ} (hN : 2 ≤ 
         · simp [hp]
         · have hx_mem : x ∈ supportList D := by
             rw [supportList, List.mem_filter]
-            exact ⟨hl x (List.mem_cons_self _ _), by simp [hp]⟩
+            exact ⟨hl x List.mem_cons_self, by simp [hp]⟩
           have hle : completionTimeN E x ≤ completionTimeN Y x :=
             envelope_completion_le hN Y x (hcov x hx_mem)
           have hleQ : (completionTimeN E x : ℚ) ≤ (completionTimeN Y x : ℚ) := by
             exact_mod_cast hle
           exact mul_le_mul_of_nonneg_left hleQ (D.nonneg x)
       linarith
-  exact hlist (List.Ico bounds.1 (bounds.2 + 1)) (fun _ h => h)
+  exact hlist (Int.range bounds.1 (bounds.2 + 1)) (fun _ h => h)
 
 end FindingRandomParticle.NPeople

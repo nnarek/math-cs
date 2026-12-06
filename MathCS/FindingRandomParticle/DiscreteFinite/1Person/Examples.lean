@@ -1,4 +1,4 @@
-import MathCS.FindingRandomParticle.Optimality
+import MathCS.FindingRandomParticle.DiscreteFinite.«1Person».Optimality
 
 /-!
 # Verified Concrete Examples for Finding a Random Particle on `ℤ`
@@ -33,13 +33,13 @@ def uniform3Dist : DiscreteDist (-1, 1) where
   support := fun x hx => by
     have hnot : ¬(-1 ≤ x ∧ x ≤ 1) := by omega
     simp [hnot]
-  sum_one := by decide
+  sum_one := by decide +kernel
 
-theorem uniform3_dpVal : dpVal uniform3Dist = 4 / 3 := by decide
-theorem uniform3_waypoints : dpWaypoints uniform3Dist = [-1, 1] := by decide
-theorem uniform3_turningPoints : dpTurningPoints uniform3Dist = [-1] := by decide
+theorem uniform3_dpVal : dpVal uniform3Dist = 4 / 3 := by decide +kernel
+theorem uniform3_waypoints : dpWaypoints uniform3Dist = [-1, 1] := by decide +kernel
+theorem uniform3_turningPoints : dpTurningPoints uniform3Dist = [-1] := by decide +kernel
 theorem uniform3_table : dpTableSolve uniform3Dist =
-    { optExpectedTime := 4 / 3, waypoints := [-1, 1], turningPoints := [-1] } := by decide
+    { optExpectedTime := 4 / 3, waypoints := [-1, 1], turningPoints := [-1] } := by decide +kernel
 
 theorem uniform3_optimal : IsOptimalWaypoints uniform3Dist [-1, 1] := by
   rw [← uniform3_waypoints]
@@ -54,13 +54,13 @@ def uniform5Dist : DiscreteDist (-2, 2) where
   support := fun x hx => by
     have hnot : ¬(-2 ≤ x ∧ x ≤ 2) := by omega
     simp [hnot]
-  sum_one := by decide
+  sum_one := by decide +kernel
 
-theorem uniform5_dpVal : dpVal uniform5Dist = 14 / 5 := by decide
-theorem uniform5_waypoints : dpWaypoints uniform5Dist = [-2, 2] := by decide
-theorem uniform5_turningPoints : dpTurningPoints uniform5Dist = [-2] := by decide
+theorem uniform5_dpVal : dpVal uniform5Dist = 14 / 5 := by decide +kernel
+theorem uniform5_waypoints : dpWaypoints uniform5Dist = [-2, 2] := by decide +kernel
+theorem uniform5_turningPoints : dpTurningPoints uniform5Dist = [-2] := by decide +kernel
 theorem uniform5_table : dpTableSolve uniform5Dist =
-    { optExpectedTime := 14 / 5, waypoints := [-2, 2], turningPoints := [-2] } := by decide
+    { optExpectedTime := 14 / 5, waypoints := [-2, 2], turningPoints := [-2] } := by decide +kernel
 
 theorem uniform5_optimal : IsOptimalWaypoints uniform5Dist [-2, 2] := by
   rw [← uniform5_waypoints]
@@ -86,15 +86,15 @@ def geometric9Dist : DiscreteDist (-4, 4) where
     have h3 : ¬(x = 3 ∨ x = -3) := by omega
     have h4 : ¬(x = 4 ∨ x = -4) := by omega
     simp [h1, h2, h3, h4]
-  sum_one := by decide
+  sum_one := by decide +kernel
 
-theorem geometric9_dpVal : dpVal geometric9Dist = 152 / 43 := by decide
-theorem geometric9_waypoints : dpWaypoints geometric9Dist = [-1, 2, -4, 4] := by decide
-theorem geometric9_turningPoints : dpTurningPoints geometric9Dist = [-1, 2, -4] := by decide
+theorem geometric9_dpVal : dpVal geometric9Dist = 152 / 43 := by decide +kernel
+theorem geometric9_waypoints : dpWaypoints geometric9Dist = [-1, 2, -4, 4] := by decide +kernel
+theorem geometric9_turningPoints : dpTurningPoints geometric9Dist = [-1, 2, -4] := by decide +kernel
 theorem geometric9_table : dpTableSolve geometric9Dist =
     { optExpectedTime := 152 / 43
       waypoints := [-1, 2, -4, 4]
-      turningPoints := [-1, 2, -4] } := by decide
+      turningPoints := [-1, 2, -4] } := by decide +kernel
 
 theorem geometric9_optimal : IsOptimalWaypoints geometric9Dist [-1, 2, -4, 4] := by
   rw [← geometric9_waypoints]
@@ -105,7 +105,7 @@ theorem geometric9_beats_naive_sweep :
     expectedTime geometric9Dist (walkFromWaypoints [-1, 2, -4, 4]) = 152 / 43 ∧
     expectedTime geometric9Dist (walkFromWaypoints [-4, 4]) = 230 / 43 ∧
     (152 : ℚ) / 43 < 230 / 43 := by
-  decide
+  decide +kernel
 
 /-! ### Example 4: Asymmetric Distribution on `[-2, 3]` (2-Turn Zigzag) -/
 
@@ -131,13 +131,13 @@ def asymmetricDist : DiscreteDist (-2, 3) where
     have h5 : x ≠ 2 := by omega
     have h6 : x ≠ 3 := by omega
     simp [h1, h2, h3, h4, h5, h6]
-  sum_one := by decide
+  sum_one := by decide +kernel
 
-theorem asymmetric_dpVal : dpVal asymmetricDist = 3 := by decide
-theorem asymmetric_waypoints : dpWaypoints asymmetricDist = [-1, 3, -2] := by decide
-theorem asymmetric_turningPoints : dpTurningPoints asymmetricDist = [-1, 3] := by decide
+theorem asymmetric_dpVal : dpVal asymmetricDist = 3 := by decide +kernel
+theorem asymmetric_waypoints : dpWaypoints asymmetricDist = [-1, 3, -2] := by decide +kernel
+theorem asymmetric_turningPoints : dpTurningPoints asymmetricDist = [-1, 3] := by decide +kernel
 theorem asymmetric_table : dpTableSolve asymmetricDist =
-    { optExpectedTime := 3, waypoints := [-1, 3, -2], turningPoints := [-1, 3] } := by decide
+    { optExpectedTime := 3, waypoints := [-1, 3, -2], turningPoints := [-1, 3] } := by decide +kernel
 
 theorem asymmetric_optimal : IsOptimalWaypoints asymmetricDist [-1, 3, -2] := by
   rw [← asymmetric_waypoints]
@@ -161,13 +161,13 @@ def oneSidedDist : DiscreteDist (2, 4) where
     have h3 : x ≠ 3 := by omega
     have h4 : x ≠ 4 := by omega
     simp [h2, h3, h4]
-  sum_one := by decide
+  sum_one := by decide +kernel
 
-theorem oneSided_dpVal : dpVal oneSidedDist = 11 / 4 := by decide
-theorem oneSided_waypoints : dpWaypoints oneSidedDist = [4] := by decide
-theorem oneSided_turningPoints : dpTurningPoints oneSidedDist = [] := by decide
+theorem oneSided_dpVal : dpVal oneSidedDist = 11 / 4 := by decide +kernel
+theorem oneSided_waypoints : dpWaypoints oneSidedDist = [4] := by decide +kernel
+theorem oneSided_turningPoints : dpTurningPoints oneSidedDist = [] := by decide +kernel
 theorem oneSided_table : dpTableSolve oneSidedDist =
-    { optExpectedTime := 11 / 4, waypoints := [4], turningPoints := [] } := by decide
+    { optExpectedTime := 11 / 4, waypoints := [4], turningPoints := [] } := by decide +kernel
 
 theorem oneSided_optimal : IsOptimalWaypoints oneSidedDist [4] := by
   rw [← oneSided_waypoints]

@@ -98,9 +98,11 @@ lemma ValidGrid.ne_of_samePeer {G : Grid} (hG : ValidGrid G) {u v : Cell}
     (hne : u ≠ v) (hpeer : samePeer u v) : G u ≠ G v := by
   intro heq
   rcases hpeer with hr | hc | hb
-  · have hc' : u.2 = v.2 := hG.row_inj (by rwa [← hr] at heq)
+  · have hvu : v = (u.1, v.2) := Prod.ext hr.symm rfl
+    have hc' : u.2 = v.2 := hG.row_inj (r := u.1) (by rw [Prod.mk.eta, ← hvu]; exact heq)
     exact hne (Prod.ext hr hc')
-  · have hr' : u.1 = v.1 := hG.col_inj (by rwa [← hc] at heq)
+  · have hvu : v = (v.1, u.2) := Prod.ext rfl hc.symm
+    have hr' : u.1 = v.1 := hG.col_inj (c := u.2) (by rw [Prod.mk.eta, ← hvu]; exact heq)
     exact hne (Prod.ext hr' hc)
   · simp only [sameBox, boxIndex, Prod.mk.injEq, Fin.mk.injEq] at hb
     rcases hb with ⟨hbr, hbc⟩
@@ -145,6 +147,12 @@ def standardGrid : Grid := fun rc =>
   ⟨(3 * rc.1.val + rc.1.val / 3 + rc.2.val) % 9, Nat.mod_lt _ (by omega)⟩
 
 lemma standardGrid_valid : ValidGrid standardGrid := by
+  -- Column and box injectivity of `standardGrid` are finite facts; `omega` is too weak here.
+  have hcol : ∀ c r₁ r₂ : Coord, standardGrid (r₁, c) = standardGrid (r₂, c) → r₁ = r₂ := by
+    decide
+  have hbox : ∀ (br bc : Fin 3) (p₁ p₂ : Fin 3 × Fin 3),
+      standardGrid (boxCell br bc p₁) = standardGrid (boxCell br bc p₂) → p₁ = p₂ := by
+    decide
   refine ⟨?_, ?_, ?_⟩
   · intro r
     refine ⟨?_, ?_⟩
@@ -157,19 +165,14 @@ lemma standardGrid_valid : ValidGrid standardGrid := by
   · intro c
     refine ⟨?_, ?_⟩
     · intro r₁ r₂ h
-      simp only [standardGrid, Fin.mk.injEq] at h
-      ext; omega
+      exact hcol c r₁ r₂ h
     · intro v
-      have hfin : Function.Injective (fun r : Coord => standardGrid (r, c)) := by
-        intro r₁ r₂ h
-        simp only [standardGrid, Fin.mk.injEq] at h
-        ext; omega
+      have hfin : Function.Injective (fun r : Coord => standardGrid (r, c)) :=
+        fun r₁ r₂ h => hcol c r₁ r₂ h
       exact (Finite.injective_iff_surjective.mp hfin) v
   · intro br bc
-    have hfin : Function.Injective (fun p : Fin 3 × Fin 3 => standardGrid (boxCell br bc p)) := by
-      intro p₁ p₂ h
-      simp only [standardGrid, boxCell, Fin.mk.injEq] at h
-      ext <;> omega
+    have hfin : Function.Injective (fun p : Fin 3 × Fin 3 => standardGrid (boxCell br bc p)) :=
+      fun p₁ p₂ h => hbox br bc p₁ p₂ h
     exact ⟨hfin, (Fintype.bijective_iff_injective_and_card _).mpr ⟨hfin, by decide⟩ |>.2⟩
 
 /-- Every valid grid gives a trivial 81-clue uniquely solvable puzzle. -/
@@ -183,7 +186,7 @@ lemma fullPuzzle_unique {G : Grid} (hG : ValidGrid G) : UniqueSolution (fullPuzz
   refine ⟨hG, ?_, ?_⟩
   · intro rc d h
     simp only [fullPuzzle, Option.some.injEq] at h
-    exact h.symm
+    exact h
   · intro G' _ hExt
     funext rc
     exact hExt rc (G rc) rfl

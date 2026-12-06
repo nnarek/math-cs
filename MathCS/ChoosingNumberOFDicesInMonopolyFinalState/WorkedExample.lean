@@ -1,5 +1,5 @@
-import MathCS.ChoosingNumberOFDicesINMonopolyFinalState.ProblemStatement
-import MathCS.ChoosingNumberOFDicesINMonopolyFinalState.ContractionAndOpt
+import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.ProblemStatement
+import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.ContractionAndOpt
 
 /-!
 # Worked Concrete Example: `N = 4` Board, `M = 2` (`m0 = 1, m1 = 1`)

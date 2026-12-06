@@ -45,7 +45,7 @@ lemma pushforwardProb_isProbVec {n m : ℕ} (φ : Fin n → Fin m) {p : Fin n �
   · intro a
     exact Finset.sum_nonneg (fun i _ => hp.1 i)
   · unfold pushforwardProb
-    rw [← Finset.sum_fiberwise_of_maps_to (g := φ) (fun _ _ => Finset.mem_univ _)]
+    rw [Finset.sum_fiberwise_of_maps_to (g := φ) (fun _ _ => Finset.mem_univ _)]
     exact hp.2
 
 /-- **Theorem 1 (Exact Row-Dominance Reduction)**. -/
@@ -65,7 +65,7 @@ theorem row_dominance_reduction {n m : ℕ}
     have hpi : 0 ≤ p i := hp.1 i
     have hpj : 0 ≤ p j := hp.1 j
     have hij := hDom i j
-    nlinarith
+    nlinarith [mul_nonneg hpi hpj]
   have hstep2 :
       ∑ i : Fin n, ∑ j : Fin n, p i * L (ι (φ i)) (ι (φ j)) * p j ≤
         ∑ i : Fin n, ∑ j : Fin n, p i * L (ι (φ i)) j * p j := by
@@ -76,7 +76,7 @@ theorem row_dominance_reduction {n m : ℕ}
     have hdom2 : L (ι (φ i)) (ι (φ j)) ≤ L (ι (φ i)) j := by
       rw [hSym (ι (φ i)) (ι (φ j)), hSym (ι (φ i)) j]
       exact hDom j (ι (φ i))
-    nlinarith
+    nlinarith [mul_nonneg hpi hpj]
   have hreindex :
       quadForm (fun a b => L (ι a) (ι b)) (pushforwardProb φ p) =
         ∑ i : Fin n, ∑ j : Fin n, p i * L (ι (φ i)) (ι (φ j)) * p j := by
@@ -87,11 +87,7 @@ theorem row_dominance_reduction {n m : ℕ}
         p i * L (ι a) (ι b) * p j)
     · apply Finset.sum_congr rfl; intro a _
       apply Finset.sum_congr rfl; intro b _
-      rw [Finset.sum_mul, Finset.mul_sum]
-      apply Finset.sum_congr rfl; intro i _
-      rw [Finset.mul_sum]
-      apply Finset.sum_congr rfl; intro j _
-      ring
+      rw [Finset.sum_mul, Finset.sum_mul_sum]
     · have hinner : ∀ a : Fin m,
           (∑ b : Fin m, ∑ i ∈ Finset.univ.filter (fun i => φ i = a),
             ∑ j ∈ Finset.univ.filter (fun j => φ j = b), p i * L (ι a) (ι b) * p j) =
@@ -161,9 +157,10 @@ theorem cholesky_weyl_sdp_lower_bound {m : ℕ}
           rw [Finset.mul_sum, Finset.sum_mul]
           apply Finset.sum_congr rfl; intro k _
           ring
-        · rw [Finset.sum_comm]
-          conv_lhs => arg 2; ext j; rw [Finset.sum_comm]
-          rw [Finset.sum_comm]
+        · trans (∑ i : Fin m, ∑ k : Fin m, ∑ j : Fin m, (R i k * q i) * (R j k * q j))
+          · apply Finset.sum_congr rfl; intro i _
+            exact Finset.sum_comm
+          · exact Finset.sum_comm
       · apply Finset.sum_congr rfl; intro k _
         rw [sq, Finset.sum_mul]
         apply Finset.sum_congr rfl; intro i _

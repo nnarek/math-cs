@@ -151,9 +151,10 @@ theorem exact_gram_root_lower_bound {n : ℕ}
         rw [Finset.mul_sum, Finset.sum_mul]
         apply Finset.sum_congr rfl; intro k _
         ring
-      · rw [Finset.sum_comm]
-        conv_lhs => arg 2; ext j; rw [Finset.sum_comm]
-        rw [Finset.sum_comm]
+      · trans (∑ i : Fin n, ∑ k : Fin n, ∑ j : Fin n, (L₀ i k * ν i) * (L₀ j k * ν j))
+        · apply Finset.sum_congr rfl; intro i _
+          exact Finset.sum_comm
+        · exact Finset.sum_comm
     · apply Finset.sum_congr rfl; intro k _
       rw [sq, Finset.sum_mul]
       apply Finset.sum_congr rfl; intro i _
@@ -247,7 +248,8 @@ theorem exact_gram_bellman_step {N : ℕ}
     have hxi : 0 ≤ x i := hx.1 i
     have hxj : 0 ≤ x j := hx.1 j
     have hij := hF₁ i j
-    nlinarith
+    dsimp only
+    nlinarith [mul_nonneg (mul_nonneg hxi hxj) (sub_nonneg.mpr hij)]
   have hδ₁ : 0 ≤ δ₁ := by
     by_cases hN0 : N = 0
     · exfalso; subst hN0; have := hx.2; simp at this

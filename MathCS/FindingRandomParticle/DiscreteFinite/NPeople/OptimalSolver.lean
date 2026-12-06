@@ -109,7 +109,7 @@ def truncToZero (w : ParityTraj) (M : ℕ) : ParityTraj where
         rw [hmin] at ht
         split_ifs at ht <;> omega
       rw [Nat.min_eq_left (le_of_lt hlt_abs)] at ht ⊢
-      have hparM := w.parity_away M hp_ne
+      have hparM : p % 2 = (M : ℤ) % 2 := w.parity_away M hp_ne
       split_ifs <;> omega
   ends_at_zero := by
     rw [List.sum_append]
@@ -124,6 +124,7 @@ lemma truncToZero_length_le (w : ParityTraj) (M : ℕ) :
     (truncToZero w M).steps.length ≤ 2 * M := by
   simp only [truncToZero, List.length_append, takePadZero_length, returnSteps_length]
   have habs := posAt_abs_le w M
+  rw [Int.abs_eq_natAbs] at habs
   omega
 
 lemma posAt_truncToZero_le (w : ParityTraj) (M t : ℕ) (ht : t ≤ M) :
@@ -137,7 +138,8 @@ lemma truncToZero_nonpos (w : ParityTraj) (M : ℕ) (hw : ∀ t, posAt w t ≤ 0
   intro t
   by_cases hle : t ≤ M
   · rw [posAt_truncToZero_le w M t hle]; exact hw t
-  · simp only [posAt, truncToZero, posOfSteps]
+  · show posOfSteps (truncToZero w M).steps t ≤ 0
+    simp only [truncToZero, posOfSteps]
     rw [List.take_append, List.sum_append, takePadZero_length,
         List.take_of_length_le (by rw [takePadZero_length]; omega)]
     have hM : (takePadZero w.steps M).sum = posAt w M := by
@@ -154,7 +156,8 @@ lemma truncToZero_nonneg (w : ParityTraj) (M : ℕ) (hw : ∀ t, 0 ≤ posAt w t
   intro t
   by_cases hle : t ≤ M
   · rw [posAt_truncToZero_le w M t hle]; exact hw t
-  · simp only [posAt, truncToZero, posOfSteps]
+  · show 0 ≤ posOfSteps (truncToZero w M).steps t
+    simp only [truncToZero, posOfSteps]
     rw [List.take_append, List.sum_append, takePadZero_length,
         List.take_of_length_le (by rw [takePadZero_length]; omega)]
     have hM : (takePadZero w.steps M).sum = posAt w M := by
@@ -176,7 +179,8 @@ lemma truncStrategy_completion_le {N : ℕ} (hN : 0 < N) (Y : StrategyN N) (M : 
   rcases firstVisitN_spec Y x hcov with ⟨_, ⟨i₀, hi₀⟩, hmin⟩
   let t₀ := firstVisitN Y x
   have ht0_le_M : t₀ ≤ M := by
-    have h1 := agentCompletion_le_completionTimeN Y x i₀
+    have h1 : agentCompletion (Y i₀) x t₀ ≤ completionTimeN Y x :=
+      agentCompletion_le_completionTimeN Y x i₀
     rcases agentCompletion_exists_witness (Y i₀) x t₀ with ⟨t, ht_ge, _, hEq⟩
     simp only [returnCostAt] at hEq
     omega
@@ -250,6 +254,17 @@ def baselineTwo (N : ℕ) (bounds : ℤ × ℤ) : StrategyN N :=
     (rayTrip (-bounds.1).toNat (-1) (Or.inl rfl))
     (rayTrip bounds.2.toNat 1 (Or.inr rfl))
 
+lemma rayTrip_length (d : ℕ) (dir : ℤ) (hdir : dir = -1 ∨ dir = 1) :
+    (rayTrip d dir hdir).steps.length = 2 * d := by
+  simp only [rayTrip, List.length_append, List.length_replicate]
+  omega
+
+lemma baselineTwo_one (N : ℕ) (bounds : ℤ × ℤ) (h : 1 < N) :
+    baselineTwo N bounds ⟨1, h⟩ = rayTrip bounds.2.toNat 1 (Or.inr rfl) := rfl
+
+lemma baselineTwo_zero (N : ℕ) (bounds : ℤ × ℤ) (h : 0 < N) :
+    baselineTwo N bounds ⟨0, h⟩ = rayTrip (-bounds.1).toNat (-1) (Or.inl rfl) := rfl
+
 /-- Concatenation of two `ParityTraj`s (assuming the first has even length, which holds for `rayTrip`). -/
 def concatEven (w₁ w₂ : ParityTraj) (heven : w₁.steps.length % 2 = 0) : ParityTraj where
   steps := w₁.steps ++ w₂.steps
@@ -267,6 +282,7 @@ def concatEven (w₁ w₂ : ParityTraj) (heven : w₁.steps.length % 2 = 0) : Pa
     · rw [List.take_append, List.sum_append, List.take_of_length_le (Nat.le_of_not_le h1),
           w₁.ends_at_zero, zero_add] at ht ⊢
       have hp := w₂.parity_away (t - w₁.steps.length) ht
+      simp only [posOfSteps] at hp
       omega
   ends_at_zero := by
     rw [List.sum_append, w₁.ends_at_zero, w₂.ends_at_zero, add_zero]
@@ -287,23 +303,21 @@ lemma baselineTwo_covers {bounds : ℤ × ℤ} {N : ℕ} (hN : 2 ≤ N) (D : Dis
   · let k := x.natAbs
     have hk : k ≤ bounds.2.toNat := by omega
     have hpos : posAt (baselineTwo N bounds ⟨1, by omega⟩) k = x := by
-      simp only [baselineTwo, embedTwo]
-      rw [posAt_rayTrip_out bounds.2.toNat 1 (Or.inr rfl) k hk]
+      rw [baselineTwo_one N bounds (by omega), posAt_rayTrip_out bounds.2.toNat 1 (Or.inr rfl) k hk]
       omega
     have hlen : k ≤ maxLenN (baselineTwo N bounds) := by
       have h1 := le_maxLenN (baselineTwo N bounds) ⟨1, by omega⟩
-      simp [baselineTwo, embedTwo, rayTrip] at h1
+      rw [baselineTwo_one N bounds (by omega), rayTrip_length] at h1
       omega
     exact ⟨⟨1, by omega⟩, k, hlen, hpos⟩
   · let k := x.natAbs
     have hk : k ≤ (-bounds.1).toNat := by omega
     have hpos : posAt (baselineTwo N bounds ⟨0, by omega⟩) k = x := by
-      simp only [baselineTwo, embedTwo]
-      rw [posAt_rayTrip_out (-bounds.1).toNat (-1) (Or.inl rfl) k hk]
+      rw [baselineTwo_zero N bounds (by omega), posAt_rayTrip_out (-bounds.1).toNat (-1) (Or.inl rfl) k hk]
       omega
     have hlen : k ≤ maxLenN (baselineTwo N bounds) := by
       have h0 := le_maxLenN (baselineTwo N bounds) ⟨0, by omega⟩
-      simp [baselineTwo, embedTwo, rayTrip] at h0
+      rw [baselineTwo_zero N bounds (by omega), rayTrip_length] at h0
       omega
     exact ⟨⟨0, by omega⟩, k, hlen, hpos⟩
 
@@ -357,7 +371,7 @@ lemma minSupportProb_pos {bounds : ℤ × ℤ} (D : DiscreteDist bounds) :
   cases h : supportList D with
   | nil => exact absurd h hne
   | cons x xs =>
-    have hx : 0 < D.prob x := prob_pos_of_mem_support D (by rw [h]; exact List.mem_cons_self _ _)
+    have hx : 0 < D.prob x := prob_pos_of_mem_support D (by rw [h]; exact List.mem_cons_self)
     have hgen : ∀ (l : List ℤ) (acc : ℚ), 0 < acc → (∀ y ∈ l, 0 < D.prob y) →
         0 < l.foldl (fun a y => min a (D.prob y)) acc := by
       intro l
@@ -365,7 +379,7 @@ lemma minSupportProb_pos {bounds : ℤ × ℤ} (D : DiscreteDist bounds) :
       | nil => intro acc ha _; exact ha
       | cons hd tl ih =>
         intro acc ha hl
-        exact ih _ (lt_min ha (hl hd (List.mem_cons_self _ _)))
+        exact ih _ (lt_min ha (hl hd List.mem_cons_self))
           (fun y hy => hl y (List.mem_cons_of_mem _ hy))
     exact hgen xs (D.prob x) hx (fun y hy =>
       prob_pos_of_mem_support D (by rw [h]; exact List.mem_cons_of_mem _ hy))
@@ -400,7 +414,7 @@ lemma completionTimeN_le_of_expected_le {bounds : ℤ × ℤ} {N : ℕ}
     (D : DiscreteDist bounds) (Y : StrategyN N) (U : ℚ)
     (hE : expectedReturnTimeN D Y ≤ U) (x : ℤ) (hx : x ∈ supportList D) :
     completionTimeN Y x ≤ (U / minSupportProb D).floor.toNat := by
-  have hx_ico : x ∈ List.Ico bounds.1 (bounds.2 + 1) := (List.mem_filter.mp hx).1
+  have hx_ico : x ∈ Int.range bounds.1 (bounds.2 + 1) := (List.mem_filter.mp hx).1
   have hterm_le : D.prob x * (completionTimeN Y x : ℚ) ≤ expectedReturnTimeN D Y := by
     have hgen : ∀ (l : List ℤ), x ∈ l →
         (∀ y ∈ l, 0 ≤ D.prob y * (completionTimeN Y y : ℚ)) →
@@ -412,7 +426,7 @@ lemma completionTimeN_le_of_expected_le {bounds : ℤ × ℤ} {N : ℕ}
       | cons hd tl ih =>
         intro hmem hnn
         simp only [List.map_cons, List.sum_cons]
-        have hhd_nn := hnn hd (List.mem_cons_self _ _)
+        have hhd_nn := hnn hd List.mem_cons_self
         have htl_nn : 0 ≤ (tl.map (fun y => D.prob y * (completionTimeN Y y : ℚ))).sum := by
           apply List.sum_nonneg
           intro q hq
@@ -422,7 +436,7 @@ lemma completionTimeN_le_of_expected_le {bounds : ℤ × ℤ} {N : ℕ}
         · linarith
         · have := ih htl (fun y hy => hnn y (List.mem_cons_of_mem _ hy))
           linarith
-    exact hgen (List.Ico bounds.1 (bounds.2 + 1)) hx_ico (fun y _ =>
+    exact hgen (Int.range bounds.1 (bounds.2 + 1)) hx_ico (fun y _ =>
       mul_nonneg (D.nonneg y) (Nat.cast_nonneg _))
   have hp_pos : 0 < minSupportProb D := minSupportProb_pos D
   have hp_le : minSupportProb D ≤ D.prob x := minSupportProb_le D hx
@@ -470,7 +484,7 @@ lemma mem_allStepLists (maxLen : ℕ) (l : List ℤ)
         ih tl htl_len (fun s hs => hval s (List.mem_cons_of_mem _ hs))
       simp only [allStepLists, List.mem_cons, List.mem_append, List.mem_map]
       right
-      rcases hval hd (List.mem_cons_self _ _) with rfl | rfl | rfl
+      rcases hval hd List.mem_cons_self with rfl | rfl | rfl
       · left; left; exact ⟨tl, htl_mem, rfl⟩
       · left; right; exact ⟨tl, htl_mem, rfl⟩
       · right; exact ⟨tl, htl_mem, rfl⟩
@@ -688,7 +702,7 @@ theorem solveOptimalNPeople_isGloballyOptimal {bounds : ℤ × ℤ} {N : ℕ} (h
         exact (truncStrategy_completion_le hN Y M x (hYcov x hx) hM_x).1
       have hY'_le : expectedReturnTimeN D Y' ≤ expectedReturnTimeN D Y := by
         have hlist : ∀ l : List ℤ,
-            (∀ x ∈ l, x ∈ List.Ico bounds.1 (bounds.2 + 1)) →
+            (∀ x ∈ l, x ∈ Int.range bounds.1 (bounds.2 + 1)) →
             (l.map (fun x => D.prob x * (completionTimeN Y' x : ℚ))).sum ≤
             (l.map (fun x => D.prob x * (completionTimeN Y x : ℚ))).sum := by
           intro l
@@ -704,7 +718,7 @@ theorem solveOptimalNPeople_isGloballyOptimal {bounds : ℤ × ℤ} {N : ℕ} (h
               · simp [hp]
               · have hx_mem : x ∈ supportList D := by
                   rw [supportList, List.mem_filter]
-                  exact ⟨hl x (List.mem_cons_self _ _), by simp [hp]⟩
+                  exact ⟨hl x List.mem_cons_self, by simp [hp]⟩
                 have hM_x : completionTimeN Y x ≤ M :=
                   completionTimeN_le_of_expected_le D Y
                     (expectedReturnTimeN D (baselineOne bounds)) hU x hx_mem
@@ -715,7 +729,7 @@ theorem solveOptimalNPeople_isGloballyOptimal {bounds : ℤ × ℤ} {N : ℕ} (h
                   exact_mod_cast hle
                 exact mul_le_mul_of_nonneg_left hleQ (D.nonneg x)
             linarith
-        exact hlist (List.Ico bounds.1 (bounds.2 + 1)) (fun _ h => h)
+        exact hlist (Int.range bounds.1 (bounds.2 + 1)) (fun _ h => h)
       have hmem : Y' ∈ cands := by
         rw [List.mem_map]
         exact ⟨w', mem_allParityTrajs (2 * M) w' (truncToZero_length_le _ M), rfl⟩
@@ -745,20 +759,6 @@ theorem solveOptimalNPeople_isGloballyOptimal {bounds : ℤ × ℤ} {N : ℕ} (h
       let L' := truncToZero (envLeft Y) M
       let R' := truncToZero (envRight Y) M
       let E' := embedTwo N L' R'
-      have hE'_eq : E' = (fun i => truncToZero (E i) M) := by
-        funext i
-        simp only [E', E, embedTwo]
-        split_ifs
-        · rfl
-        · rfl
-        · -- `truncToZero idleTraj M` has same positions `0` as `idleTraj`, wait: let's check steps!
-          -- Note: `idleTraj` has length `0`, `truncToZero idleTraj M` has `M` zeros.
-          -- To avoid step-list equality mismatch on idle agents, prove directly via `truncStrategy_completion_le`
-          -- and note `posAt (truncToZero idleTraj M) t = 0 = posAt idleTraj t`!
-          -- Even simpler: let `E_trunc := fun i => truncToZero (E i) M` and show `completionTimeN E' x = completionTimeN E_trunc x`!
-          rfl
-      -- Wait: `truncToZero idleTraj M` has `M` zeros whereas `idleTraj` has `0` zeros,
-      -- so we compare `E'` directly against `E` using `posAt_truncToZero_le`!
       have hE'_cell : ∀ x ∈ supportList D,
           coversCellN E' x ∧ completionTimeN E' x ≤ completionTimeN E x := by
         intro x hx
@@ -771,7 +771,8 @@ theorem solveOptimalNPeople_isGloballyOptimal {bounds : ℤ × ℤ} {N : ℕ} (h
         rcases firstVisitN_spec E x (hE_cov x hx) with ⟨_, ⟨i₀, hi₀⟩, _⟩
         let t₀ := firstVisitN E x
         have ht0_le_M : t₀ ≤ M := by
-          have hle := agentCompletion_le_completionTimeN E x i₀
+          have hle : agentCompletion (E i₀) x t₀ ≤ completionTimeN E x :=
+            agentCompletion_le_completionTimeN E x i₀
           rcases agentCompletion_exists_witness (E i₀) x t₀ with ⟨t, ht_ge, _, hEq⟩
           simp only [returnCostAt] at hEq
           omega
@@ -784,8 +785,10 @@ theorem solveOptimalNPeople_isGloballyOptimal {bounds : ℤ × ℤ} {N : ℕ} (h
           · rfl
         have hmaxE' : M ≤ maxLenN E' := by
           have h0 := le_maxLenN E' ⟨0, hN⟩
+          have hE0 : E' ⟨0, hN⟩ = truncToZero (envLeft Y) M := rfl
           have hlen : M ≤ (E' ⟨0, hN⟩).steps.length := by
-            simp only [E', embedTwo, L', truncToZero, List.length_append, takePadZero_length]
+            rw [hE0]
+            simp only [truncToZero, List.length_append, takePadZero_length]
             omega
           exact le_trans hlen h0
         have hpos_i0 : posAt (E' i₀) t₀ = x := by rw [hpos_eq i₀ t₀ ht0_le_M]; exact hi₀
@@ -810,7 +813,7 @@ theorem solveOptimalNPeople_isGloballyOptimal {bounds : ℤ × ℤ} {N : ℕ} (h
       have hE'_cov : CoversDistN D E' := fun x hx => (hE'_cell x hx).1
       have hE'_le_E : expectedReturnTimeN D E' ≤ expectedReturnTimeN D E := by
         have hlist : ∀ l : List ℤ,
-            (∀ x ∈ l, x ∈ List.Ico bounds.1 (bounds.2 + 1)) →
+            (∀ x ∈ l, x ∈ Int.range bounds.1 (bounds.2 + 1)) →
             (l.map (fun x => D.prob x * (completionTimeN E' x : ℚ))).sum ≤
             (l.map (fun x => D.prob x * (completionTimeN E x : ℚ))).sum := by
           intro l
@@ -826,12 +829,12 @@ theorem solveOptimalNPeople_isGloballyOptimal {bounds : ℤ × ℤ} {N : ℕ} (h
               · simp [hp]
               · have hx_mem : x ∈ supportList D := by
                   rw [supportList, List.mem_filter]
-                  exact ⟨hl x (List.mem_cons_self _ _), by simp [hp]⟩
+                  exact ⟨hl x List.mem_cons_self, by simp [hp]⟩
                 have hleQ : (completionTimeN E' x : ℚ) ≤ (completionTimeN E x : ℚ) := by
                   exact_mod_cast (hE'_cell x hx_mem).2
                 exact mul_le_mul_of_nonneg_left hleQ (D.nonneg x)
             linarith
-        exact hlist (List.Ico bounds.1 (bounds.2 + 1)) (fun _ h => h)
+        exact hlist (Int.range bounds.1 (bounds.2 + 1)) (fun _ h => h)
       -- Step 3: `E'` is in `cands`!
       have hL'_mem : L' ∈ lefts :=
         mem_allLeftParityTrajs (2 * M) L' (truncToZero_length_le _ M)
@@ -885,8 +888,8 @@ def syncDPTableSolve {bounds : ℤ × ℤ} (D : DiscreteDist bounds) :
   let nL := (-bounds.1).toNat
   let nR := bounds.2.toNat
   let tailMass (l r : ℕ) : ℚ :=
-    ((List.Ico bounds.1 (-(l : ℤ))).map D.prob).sum +
-    ((List.Ico ((r : ℤ) + 1) (bounds.2 + 1)).map D.prob).sum
+    ((Int.range bounds.1 (-(l : ℤ))).map D.prob).sum +
+    ((Int.range ((r : ℤ) + 1) (bounds.2 + 1)).map D.prob).sum
   let rec buildTable (l : ℕ) (tbl : Array (Array (ℚ × List (ℕ × ℕ)))) :
       Array (Array (ℚ × List (ℕ × ℕ))) :=
     let row := (List.range (nR + 1)).reverse.foldl (fun (rowArr : Array (ℚ × List (ℕ × ℕ))) r =>

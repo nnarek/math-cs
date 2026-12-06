@@ -100,8 +100,6 @@ lemma posAtAux_step_bound (start : ℤ) (w : Traj) (t : ℕ) :
     cases t with
     | zero =>
       simp only [posAtAux]
-      have : posAtAux (start + a.toInt) as 0 = start + a.toInt := by cases as <;> rfl
-      rw [this]
       have hsub : start + a.toInt - start = a.toInt := by ring
       rw [hsub]
       exact a.abs_toInt_le_one
@@ -296,6 +294,7 @@ theorem completionTime_ge_two_abs {w₁ w₂ : Traj} {x : ℤ}
     | none =>
       exact interceptTime_ge_two_abs w₂ x t₁ (firstHitOpt_ge_abs h1)
     | some t₂ =>
+      dsimp only
       split_ifs
       · exact interceptTime_ge_two_abs w₂ x t₁ (firstHitOpt_ge_abs h1)
       · exact interceptTime_ge_two_abs w₁ x t₂ (firstHitOpt_ge_abs h2)

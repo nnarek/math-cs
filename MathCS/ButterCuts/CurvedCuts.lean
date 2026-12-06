@@ -107,11 +107,13 @@ theorem unrestricted_isoperimetric_lower_bound (B : ButterBox) {n : ℕ} (hn : 0
       (B.volume ^ ((2 : ℝ) / 3)) * ((n : ℝ) ^ ((1 : ℝ) / 3)) := by
     unfold ButterBox.pieceVolume
     rw [Real.div_rpow (le_of_lt hV) (le_of_lt hnR)]
-    have hn_split : (n : ℝ) = (n : ℝ) ^ ((2 : ℝ) / 3) * (n : ℝ) ^ ((1 : ℝ) / 3) := by
+    have hsplit : (n : ℝ) ^ ((2 : ℝ) / 3) * (n : ℝ) ^ ((1 : ℝ) / 3) = (n : ℝ) := by
       rw [← Real.rpow_add hnR]; norm_num
     have hn23_ne : (n : ℝ) ^ ((2 : ℝ) / 3) ≠ 0 := ne_of_gt (Real.rpow_pos_of_pos hnR _)
-    conv_lhs => rw [hn_split]
-    field_simp
+    calc (n : ℝ) * (B.volume ^ ((2 : ℝ) / 3) / (n : ℝ) ^ ((2 : ℝ) / 3))
+        = ((n : ℝ) ^ ((2 : ℝ) / 3) * (n : ℝ) ^ ((1 : ℝ) / 3)) *
+            (B.volume ^ ((2 : ℝ) / 3) / (n : ℝ) ^ ((2 : ℝ) / 3)) := by rw [hsplit]
+      _ = (B.volume ^ ((2 : ℝ) / 3)) * ((n : ℝ) ^ ((1 : ℝ) / 3)) := by field_simp
   have hlhs : (n : ℝ) * (((36 * Real.pi) ^ ((1 : ℝ) / 3)) * ((B.pieceVolume n) ^ ((2 : ℝ) / 3))) =
       2 * (((9 * Real.pi / 2) ^ ((1 : ℝ) / 3)) * (B.volume ^ ((2 : ℝ) / 3)) * ((n : ℝ) ^ ((1 : ℝ) / 3))) := by
     rw [h36]
@@ -193,7 +195,7 @@ Whether `c_WP` is the exact asymptotic infimum over all equal-volume 3D partitio
 -/
 def WeairePhelanConjecture3D (c_WP : ℝ) : Prop :=
   c_WP < 2.65 ∧
-    ∀ (B : ButterBox) (ε > 0), ∃ N : ℕ, ∀ n ≥ N, ∀ P : UnrestrictedPartition B n,
+    ∀ (B : ButterBox) (ε : ℝ), ε > 0 → ∃ N : ℕ, ∀ n ≥ N, ∀ P : UnrestrictedPartition B n,
       (c_WP - ε) * (B.volume ^ ((2 : ℝ) / 3)) * ((n : ℝ) ^ ((1 : ℝ) / 3)) - B.halfOuterArea ≤
         P.cutArea
 

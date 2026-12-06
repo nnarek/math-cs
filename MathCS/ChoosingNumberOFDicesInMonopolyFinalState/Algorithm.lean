@@ -1,5 +1,5 @@
-import MathCS.ChoosingNumberOFDicesINMonopolyFinalState.ProblemStatement
-import MathCS.ChoosingNumberOFDicesINMonopolyFinalState.ContractionAndOpt
+import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.ProblemStatement
+import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.ContractionAndOpt
 import Mathlib.Data.Rat.Cast.Order
 import Mathlib.Tactic
 

@@ -49,9 +49,9 @@ lemma butter124_halfOuterArea : butter124.halfOuterArea = 14 := by
 /-! ### Example 1: `n = 2` on `1 × 2 × 4` Butter (`S = 2`, Flat = Curved Optimum) -/
 
 /-- Kernel-verified exact optimal linear grid cut for `n = 2`: `(2, 1, 1)` with area `2`. -/
-theorem butter124_n2_bestGrid : bestGridCut 4 2 1 2 = (2, 1, 1) := by decide
+theorem butter124_n2_bestGrid : bestGridCut 4 2 1 2 = (2, 1, 1) := by decide +kernel
 
-theorem butter124_n2_gridArea : gridCutAreaQ 4 2 1 2 1 1 = 2 := by decide
+theorem butter124_n2_gridArea : gridCutAreaQ 4 2 1 2 1 1 = 2 := by decide +kernel
 
 /-- For `n = 2`, the flat cut `S = 2` is globally optimal across ALL straight and curved cuts. -/
 theorem butter124_n2_curved_global_opt (hBox : BoxHalfVolumeIsoperimetric butter124) :
@@ -67,11 +67,11 @@ theorem butter124_n2_curved_global_opt (hBox : BoxHalfVolumeIsoperimetric butter
 /-- Kernel-verified optimal axis-aligned linear grid cut for `n = 4` has area `6`. -/
 theorem butter124_n4_grid_opt_val :
     let best := bestGridCut 4 2 1 4
-    gridCutAreaQ 4 2 1 best.1 best.2.1 best.2.2 = 6 := by decide
+    gridCutAreaQ 4 2 1 best.1 best.2.1 best.2.2 = 6 := by decide +kernel
 
 /-- Both `(4, 1, 1)` and `(2, 2, 1)` achieve the axis-aligned grid optimum `S = 6`. -/
 theorem butter124_n4_grid_tie :
-    gridCutAreaQ 4 2 1 4 1 1 = 6 ∧ gridCutAreaQ 4 2 1 2 2 1 = 6 := by decide
+    gridCutAreaQ 4 2 1 4 1 1 = 6 ∧ gridCutAreaQ 4 2 1 2 2 1 = 6 := by decide +kernel
 
 /-- Optimal non-grid straight double-Y cut area for `n = 4` on `1 × 2 × 4`: `2 + √15 ≈ 5.8730`. -/
 noncomputable def S4_straightY : ℝ := 2 + Real.sqrt 15
@@ -120,9 +120,9 @@ theorem S4_curved_lt_grid : S4_curvedPlateau < 6 :=
 /-! ### Example 3: `n = 8` on `1 × 2 × 4` Butter (Exact AM–GM Unit Cubes `10` vs Curved `9.902`) -/
 
 /-- Kernel-verified optimal axis-aligned linear grid cut for `n = 8`: `(4, 2, 1)` (8 unit cubes). -/
-theorem butter124_n8_bestGrid : bestGridCut 4 2 1 8 = (4, 2, 1) := by decide
+theorem butter124_n8_bestGrid : bestGridCut 4 2 1 8 = (4, 2, 1) := by decide +kernel
 
-theorem butter124_n8_gridArea : gridCutAreaQ 4 2 1 4 2 1 = 10 := by decide
+theorem butter124_n8_gridArea : gridCutAreaQ 4 2 1 4 2 1 = 10 := by decide +kernel
 
 /-- The `(4, 2, 1)` unit-cube grid cut on `1 × 2 × 4`. -/
 def grid8_cubes : GridCut 8 where

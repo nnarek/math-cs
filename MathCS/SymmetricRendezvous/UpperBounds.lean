@@ -48,7 +48,8 @@ theorem int_renewal_bound {D S_same num_μ boundNum boundDen : ℕ}
     exact_mod_cast hineq
   have hSubCast : ((D * D - S_same : ℕ) : ℝ) = (D : ℝ) * (D : ℝ) - (S_same : ℝ) := by
     rw [Nat.cast_sub (le_of_lt hSame), Nat.cast_mul]
-  simpa [Nat.cast_mul, hSubCast] using hineqR
+  simp only [Nat.cast_mul, hSubCast] at hineqR
+  linarith
 
 /-- Machine-auditable certificate for a renewal-block upper bound on `R_sym`. -/
 structure DistPreservingBlockCert where

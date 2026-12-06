@@ -1,4 +1,4 @@
-import MathCS.ChoosingNumberOFDicesINMonopolyFinalState.ProblemStatement
+import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.ProblemStatement
 import Mathlib.Data.Finset.Lattice.Fold
 import Mathlib.Tactic
 

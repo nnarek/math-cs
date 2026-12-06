@@ -47,7 +47,7 @@ lemma cell_idx_lt (r c : Coord) : r.val * 9 + c.val < 81 := by
 
 lemma cell_idx_inj {r₁ c₁ r₂ c₂ : Coord}
     (h : r₁.val * 9 + c₁.val = r₂.val * 9 + c₂.val) : (r₁, c₁) = (r₂, c₂) := by
-  ext <;> omega
+  ext <;> dsimp only <;> omega
 
 lemma boardToPuzzle_set {b : Board} (hlen : b.length = 81) (r c : Coord) (v : Digit) (rc : Cell) :
     boardToPuzzle (boardSet b r c v) rc =
@@ -199,6 +199,7 @@ lemma validStep_forces {b : Board} {s : DeductiveStep} {G : Grid}
     have h := hOk dr (List.mem_finRange _) dc (List.mem_finRange _)
     rcases h with heq | hout
     · have hcell : boxCell br bc (dr, dc) = (r, c) := heq
+      show G (r, c) = v
       rw [← hcell]
       exact hp
     · exact False.elim (ne_of_ruledOut hG hExt hout hp)
@@ -372,6 +373,7 @@ theorem solution17_valid : ValidGrid solution17 := by
       (Fintype.bijective_iff_injective_and_card _).mpr ⟨solution17_box_inj br bc, by decide⟩ |>.2⟩
 
 theorem puzzle17_extends : Extends puzzle17 solution17 := by
+  unfold Extends
   decide
 
 theorem proofSteps17_valid : checkSteps puzzle17Board proofSteps17 = true := by

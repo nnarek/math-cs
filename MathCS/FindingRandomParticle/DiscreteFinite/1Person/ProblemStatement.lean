@@ -142,7 +142,7 @@ lemma hitTime_zero (w : List Step) : hitTime w 0 = 0 := by
 lemma firstHitAux_append_of_not_mem (x : ℤ) (l₁ l₂ : List ℤ) (h : x ∉ l₁) :
     firstHitAux x (l₁ ++ l₂) = l₁.length + firstHitAux x l₂ := by
   induction l₁ with
-  | nil => simp [firstHitAux]
+  | nil => simp
   | cons p ps ih =>
     simp only [List.mem_cons, not_or] at h
     have hne : p ≠ x := Ne.symm h.1
@@ -166,7 +166,7 @@ lemma unsearched_eq_empty_of_covered {bounds : ℤ × ℤ} {l r : ℤ}
     (hl : l ≤ leftBound bounds) (hr : rightBound bounds ≤ r) :
     unsearched bounds l r = ∅ := by
   ext x
-  simp only [unsearched, Finset.mem_filter, Finset.mem_Icc, Finset.not_mem_empty, iff_false,
+  simp only [unsearched, Finset.mem_filter, Finset.mem_Icc, Finset.notMem_empty, iff_false,
     not_and, not_or, not_lt]
   intro ⟨h1, h2⟩
   have ha : leftBound bounds ≤ bounds.1 := leftBound_le_fst bounds

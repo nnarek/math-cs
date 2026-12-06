@@ -1,4 +1,4 @@
-import MathCS.FindingRandomParticle.ProblemStatement
+import MathCS.FindingRandomParticle.DiscreteFinite.«1Person».ProblemStatement
 
 /-!
 # Dynamic Programming Algorithm for Finding a Random Particle on `ℤ`

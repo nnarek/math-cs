@@ -79,8 +79,18 @@ lemma mem_mooreNeighbors_iff (u v : Cell) : v ∈ mooreNeighbors u ↔ mooreAdj 
     simp only [mooreNeighbors, mooreOffsets, Finset.mem_image, Finset.mem_insert,
       Finset.mem_singleton] at hv
     rcases hv with ⟨d, hd, rfl⟩
-    rcases hd with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-      refine ⟨by decide, by decide⟩
+    have hd' : d ≠ (0, 0) ∧ |d.1| ≤ 1 ∧ |d.2| ≤ 1 := by
+      rcases hd with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> norm_num
+    obtain ⟨hne, h1, h2⟩ := hd'
+    refine ⟨fun h => hne ?_, ?_⟩
+    · have h1' : u.1 = u.1 + d.1 := congrArg Prod.fst h
+      have h2' : u.2 = u.2 + d.2 := congrArg Prod.snd h
+      exact Prod.ext (by show d.1 = 0; omega) (by show d.2 = 0; omega)
+    · have e1 : u.1 - (u.1 + d.1) = -d.1 := by ring
+      have e2 : u.2 - (u.2 + d.2) = -d.2 := by ring
+      show max |u.1 - (u.1 + d.1)| |u.2 - (u.2 + d.2)| ≤ 1
+      rw [e1, e2, abs_neg, abs_neg]
+      exact max_le h1 h2
   · intro ⟨hne, hdist⟩
     simp only [mooreNeighbors, mooreOffsets, Finset.mem_image, Finset.mem_insert,
       Finset.mem_singleton]
@@ -110,15 +120,21 @@ def squareGrid (n : ℕ) : Finset Cell :=
 
 lemma mem_rectGrid {m n : ℕ} {c : Cell} :
     c ∈ rectGrid m n ↔ (0 ≤ c.1 ∧ c.1 < m) ∧ (0 ≤ c.2 ∧ c.2 < n) := by
-  simp only [rectGrid, Finset.mem_image, Finset.mem_product, Finset.mem_range]
+  simp only [rectGrid, Finset.product_eq_sprod, Finset.mem_image, Finset.mem_product,
+    Finset.mem_range]
   constructor
   · rintro ⟨⟨a, b⟩, ⟨ha, hb⟩, rfl⟩
-    exact ⟨⟨Int.natCast_nonneg a, by exact_mod_cast ha⟩,
-           ⟨Int.natCast_nonneg b, by exact_mod_cast hb⟩⟩
+    refine ⟨⟨Int.natCast_nonneg a, ?_⟩, ⟨Int.natCast_nonneg b, ?_⟩⟩
+    · show (a : ℤ) < m
+      exact_mod_cast ha
+    · show (b : ℤ) < n
+      exact_mod_cast hb
   · rintro ⟨⟨hx0, hxm⟩, ⟨hy0, hyn⟩⟩
     refine ⟨(c.1.toNat, c.2.toNat), ⟨?_, ?_⟩, ?_⟩
-    · omega
-    · omega
+    · show c.1.toNat < m
+      omega
+    · show c.2.toNat < n
+      omega
     · ext <;> simp [Int.toNat_of_nonneg, hx0, hy0]
 
 lemma card_rectGrid (m n : ℕ) : (rectGrid m n).card = m * n := by
@@ -206,9 +222,28 @@ lemma le_optTime_of_forall {S : Finset Cell} {L : ℝ}
     (hL : ∀ sched : ValidSchedule S, L ≤ makespan sched) :
     L ≤ optTime S := by
   rcases hex with ⟨s0⟩
-  apply le_csInf ⟨makespan s0, s0, le_rfl⟩
+  have hne : { T : ℝ | ∃ sched : ValidSchedule S, makespan sched ≤ T }.Nonempty :=
+    ⟨makespan s0, s0, le_rfl⟩
+  refine le_csInf hne ?_
   rintro T ⟨sched, hT⟩
   exact le_trans (hL sched) hT
+
+/-- A Moore neighbor `u` of a tree `v` cuts it at rate at most `1`, since `u`'s total rate is at most `1`. -/
+lemma rate_le_one_of_mem_mooreNeighbors {S : Finset Cell} (sched : ValidSchedule S) {u v : Cell}
+    (t : ℝ) (hu : u ∈ mooreNeighbors v) : sched.rate u v t ≤ 1 := by
+  have hv_in : v ∈ mooreNeighbors u :=
+    (mem_mooreNeighbors_iff u v).2 (mooreAdj_symm ((mem_mooreNeighbors_iff v u).1 hu))
+  have hsingle : sched.rate u v t ≤ ∑ w ∈ mooreNeighbors u, sched.rate u w t :=
+    Finset.single_le_sum (fun w _ => sched.rate_nonneg u w t) hv_in
+  exact le_trans hsingle (sched.worker_capacity u t)
+
+/-- At most `8` Moore neighbors of a tree cut it, each at rate at most `1`. -/
+lemma sum_rate_le_eight {S : Finset Cell} (sched : ValidSchedule S) (v : Cell) (t : ℝ) :
+    ∑ u ∈ mooreNeighbors v, sched.rate u v t ≤ 8 := by
+  calc ∑ u ∈ mooreNeighbors v, sched.rate u v t
+      ≤ ∑ _u ∈ mooreNeighbors v, (1 : ℝ) :=
+        Finset.sum_le_sum (fun u hu => rate_le_one_of_mem_mooreNeighbors sched t hu)
+    _ = 8 := by rw [Finset.sum_const, card_mooreNeighbors, nsmul_eq_mul, mul_one]; norm_num
 
 /--
 Every tree in a valid schedule requires at least `1/8` time to be cut, because at most 8 Moore
@@ -217,27 +252,19 @@ neighbors can cut it, each at rate at most `1`.
 lemma one_eighth_le_deathTime {S : Finset Cell} (sched : ValidSchedule S) {v : Cell} (hv : v ∈ S) :
     (1 : ℝ) / 8 ≤ sched.deathTime v := by
   have hcomp := sched.tree_completed v hv
-  have hle : ∀ t, ∑ u ∈ mooreNeighbors v, sched.rate u v t ≤ 8 := by
-    intro t
-    have h1 : ∀ u ∈ mooreNeighbors v, sched.rate u v t ≤ 1 := by
-      intro u hu
-      have hv_in : v ∈ mooreNeighbors u := (mem_mooreNeighbors_iff u v).2 (mooreAdj_symm ((mem_mooreNeighbors_iff v u).1 hu))
-      have hcap := sched.worker_capacity u t
-      have hsingle : sched.rate u v t ≤ ∑ w ∈ mooreNeighbors u, sched.rate u w t :=
-        Finset.single_le_sum (fun w _ => sched.rate_nonneg u w t) hv_in
-      exact le_trans hsingle hcap
-    calc ∑ u ∈ mooreNeighbors v, sched.rate u v t
-        ≤ ∑ _u ∈ mooreNeighbors v, (1 : ℝ) := Finset.sum_le_sum h1
-      _ = (mooreNeighbors v).card := by simp
-      _ = 8 := by rw [card_mooreNeighbors]; norm_num
+  have hfun : (fun t => ∑ u ∈ mooreNeighbors v, sched.rate u v t)
+      = ∑ u ∈ mooreNeighbors v, sched.rate u v := by
+    funext t
+    rw [Finset.sum_apply]
   have hint : IntervalIntegrable (fun t => ∑ u ∈ mooreNeighbors v, sched.rate u v t)
-      volume 0 (sched.deathTime v) :=
-    IntervalIntegrable.sum _ (fun u _ => sched.rate_integrable u v)
+      volume 0 (sched.deathTime v) := by
+    rw [hfun]
+    exact IntervalIntegrable.sum _ (fun u _ => sched.rate_integrable u v)
   have hbound :
       ∫ t in (0 : ℝ)..(sched.deathTime v), (∑ u ∈ mooreNeighbors v, sched.rate u v t)
         ≤ ∫ _t in (0 : ℝ)..(sched.deathTime v), (8 : ℝ) :=
     intervalIntegral.integral_mono_on (sched.deathTime_nonneg v) hint intervalIntegrable_const
-      (fun t _ => hle t)
+      (fun t _ => sum_rate_le_eight sched v t)
   rw [hcomp, intervalIntegral.integral_const, smul_eq_mul, sub_zero] at hbound
   linarith
 
@@ -279,13 +306,10 @@ theorem T_rect_one_one : T_rect 1 1 = 1 / 8 := by
       worker_capacity := by
         intro u t
         by_cases hu : (0, 0) ∈ mooreNeighbors u
-        · calc ∑ v ∈ mooreNeighbors u,
-              (if mooreAdj u v ∧ v = (0, 0) ∧ 0 ≤ t ∧ t ≤ 1 / 8 then (1 : ℝ) else 0)
-              = if mooreAdj u (0, 0) ∧ (0, 0) = (0, 0) ∧ 0 ≤ t ∧ t ≤ 1 / 8 then 1 else 0 := by
-                rw [Finset.sum_eq_single (0, 0)]
-                · intro b _ hb; simp [hb]
-                · intro h; exact absurd hu h
-            _ ≤ 1 := by split_ifs <;> norm_num
+        · rw [Finset.sum_eq_single_of_mem (0, 0) hu]
+          · split_ifs <;> norm_num
+          · intro b _ hb
+            simp [hb]
         · have h0 : ∀ v ∈ mooreNeighbors u,
               (if mooreAdj u v ∧ v = (0, 0) ∧ 0 ≤ t ∧ t ≤ 1 / 8 then (1 : ℝ) else 0) = 0 := by
             intro v hv
@@ -298,14 +322,13 @@ theorem T_rect_one_one : T_rect 1 1 = 1 / 8 := by
         by_cases h : mooreAdj u v ∧ v = (0, 0)
         · rcases h with ⟨hadj, rfl⟩
           simp only [ite_true]
-          have heq : EqOn (fun t : ℝ => if mooreAdj u (0, 0) ∧ (0, 0) = (0, 0) ∧ 0 ≤ t ∧ t ≤ 1 / 8 then (1 : ℝ) else 0)
-              (fun _ => (1 : ℝ)) (uIcc 0 (1 / 8)) := by
-            intro t ht
-            rw [Set.uIcc_of_le (by norm_num : (0 : ℝ) ≤ 1 / 8)] at ht
-            simp [hadj, ht.1, ht.2]
-          exact intervalIntegrable_const.congr heq.symm
+          refine (intervalIntegrable_const : IntervalIntegrable (fun _ : ℝ => (1 : ℝ)) volume 0 (1 / 8)).congr ?_
+          intro t ht
+          rw [Set.uIoc_of_le (by norm_num : (0 : ℝ) ≤ 1 / 8)] at ht
+          simp only [hadj, true_and, and_true, ht.1.le, ht.2, ite_true]
         · have h0 : (fun t : ℝ => if mooreAdj u v ∧ v = (0, 0) ∧ 0 ≤ t ∧ t ≤ 1 / 8 then (1 : ℝ) else 0) = 0 := by
-            funext t; simp [h]
+            funext t
+            exact if_neg (fun hc => h ⟨hc.1, hc.2.1⟩)
           rw [h0]; exact intervalIntegrable_const
       tree_completed := by
         intro v hv
@@ -313,19 +336,21 @@ theorem T_rect_one_one : T_rect 1 1 = 1 / 8 := by
         subst hv
         simp only [ite_true]
         have heq : EqOn (fun t : ℝ => ∑ u ∈ mooreNeighbors (0, 0),
-              if mooreAdj u (0, 0) ∧ (0, 0) = (0, 0) ∧ 0 ≤ t ∧ t ≤ 1 / 8 then (1 : ℝ) else 0)
+              if mooreAdj u (0, 0) ∧ True ∧ 0 ≤ t ∧ t ≤ 1 / 8 then (1 : ℝ) else 0)
             (fun _ => (8 : ℝ)) (uIcc 0 (1 / 8)) := by
           intro t ht
           rw [Set.uIcc_of_le (by norm_num : (0 : ℝ) ≤ 1 / 8)] at ht
           have hsum : ∑ u ∈ mooreNeighbors (0, 0),
-              (if mooreAdj u (0, 0) ∧ (0, 0) = (0, 0) ∧ 0 ≤ t ∧ t ≤ 1 / 8 then (1 : ℝ) else 0)
+              (if mooreAdj u (0, 0) ∧ True ∧ 0 ≤ t ∧ t ≤ 1 / 8 then (1 : ℝ) else 0)
               = ∑ _u ∈ mooreNeighbors (0, 0), (1 : ℝ) := by
             refine Finset.sum_congr rfl ?_
             intro u hu
             have hadj : mooreAdj u (0, 0) := mooreAdj_symm ((mem_mooreNeighbors_iff (0, 0) u).1 hu)
-            simp [hadj, ht.1, ht.2]
-          rw [hsum]
-          simp [card_mooreNeighbors]
+            exact if_pos ⟨hadj, trivial, ht.1, ht.2⟩
+          show ∑ u ∈ mooreNeighbors (0, 0),
+              (if mooreAdj u (0, 0) ∧ True ∧ 0 ≤ t ∧ t ≤ 1 / 8 then (1 : ℝ) else 0) = 8
+          rw [hsum, Finset.sum_const, nsmul_eq_mul, mul_one, card_mooreNeighbors]
+          norm_num
         rw [intervalIntegral.integral_congr heq, intervalIntegral.integral_const, smul_eq_mul]
         norm_num }
   apply le_antisymm

@@ -58,7 +58,7 @@ theorem unique_iff_hits_unavoidable {P : Puzzle} {G : Grid}
         have hmem : rc ∈ clueCells P ∩ Finset.univ.filter (fun x : Cell => G' x ≠ G x) :=
           Finset.mem_inter.mpr ⟨hmemC, hmemU⟩
         rw [hEmpty] at hmem
-        exact Finset.not_mem_empty rc hmem
+        exact Finset.notMem_empty rc hmem
       simp only [Finset.mem_filter, Finset.mem_univ, true_and, not_not] at hnotU
       rw [hnotU]
       exact hExt rc d hP
@@ -139,11 +139,11 @@ theorem clueDigits_card_ge_eight {P : Puzzle} {G : Grid} (hU : UniqueSolution P 
     8 ≤ (clueDigits P).card := by
   by_contra hlt
   push_neg at hlt
-  have hComplCard : 2 ≤ (Finset.univ \ clueDigits P).card := by
+  have hComplCard : 1 < (Finset.univ \ clueDigits P).card := by
     have hsub : clueDigits P ⊆ (Finset.univ : Finset Digit) := Finset.subset_univ _
     have hcard : (Finset.univ \ clueDigits P).card =
         (Finset.univ : Finset Digit).card - (clueDigits P).card :=
-      Finset.card_sdiff hsub
+      Finset.card_sdiff_of_subset hsub
     have huniv : (Finset.univ : Finset Digit).card = 9 := by decide
     omega
   rw [Finset.one_lt_card] at hComplCard
@@ -177,9 +177,9 @@ theorem clues_ge_eight {P : Puzzle} {G : Grid} (hU : UniqueSolution P G) :
   have hInj : Set.InjOn pickCell (clueDigits P : Set Digit) := by
     intro d₁ hd₁ d₂ hd₂ heq
     have h1 : P (pickCell d₁) = some d₁ := by
-      simp only [pickCell, dif_pos hd₁]; exact (hWit d₁ hd₁).choose_spec
+      simp only [pickCell, dif_pos (Finset.mem_coe.mp hd₁)]; exact (hWit d₁ hd₁).choose_spec
     have h2 : P (pickCell d₂) = some d₂ := by
-      simp only [pickCell, dif_pos hd₂]; exact (hWit d₂ hd₂).choose_spec
+      simp only [pickCell, dif_pos (Finset.mem_coe.mp hd₂)]; exact (hWit d₂ hd₂).choose_spec
     rw [heq] at h1
     rw [h1] at h2
     exact Option.some.inj h2
@@ -325,7 +325,8 @@ theorem sym_preserves_unique (g : SudokuSym) (P : Puzzle) (G : Grid) :
       rw [← h1] at hExt'
       exact (sym_preserves_extends g P G₀).mpr hExt'
     have hEq : G₀ = G := hUniq G₀ hG₀ hExt₀
-    rw [← applySymGrid_symm_right g G', hEq]
+    rw [← applySymGrid_symm_right g G']
+    exact congrArg (applySymGrid g) hEq
   · rintro ⟨hG, hExt, hUniq⟩
     refine ⟨?_, (sym_preserves_extends g P G).mpr hExt, ?_⟩
     · have h := g.preserves_valid_inv _ hG

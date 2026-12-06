@@ -52,30 +52,30 @@ def binomial11Dist : DiscreteDist (-5, 5) where
     have h4 : ¬(x = 4 ∨ x = -4) := by omega
     have h5 : ¬(x = 5 ∨ x = -5) := by omega
     simp [h0, h1, h2, h3, h4, h5]
-  sum_one := by decide
+  sum_one := by decide +kernel
 
 /-- Universal speed-of-light / wireless lower bound on Binomial `[-5, 5]`: `2 · E[|X|] = 315 / 128`. -/
 theorem binomial11_wireless_lower_bound :
     2 * expectedAbs binomial11Dist = 315 / 128 := by
-  decide
+  decide +kernel
 
 /-- Bottom-up synchronized check-in DP on Binomial `[-5, 5]`: `955 / 256` with rounds `±1, ±2, ±3, ±4, ±5`. -/
 theorem binomial11_syncDP :
     syncDPTableSolve binomial11Dist =
       { optExpectedTime := 955 / 256
         rounds := [(-1, 1), (-2, 2), (-3, 3), (-4, 4), (-5, 5)] } := by
-  decide
+  decide +kernel
 
 /-- Fast $O(n^2)$ symmetric DP agrees identically: `(955 / 256, [1, 2, 3, 4, 5])`. -/
 theorem binomial11_symDP :
     symFullReturnDP binomial11Dist 5 = (955 / 256, [1, 2, 3, 4, 5]) := by
-  decide
+  decide +kernel
 
 /-- Exact face-to-face trajectory simulation confirms `expectedReturnTime = 955 / 256`. -/
 theorem binomial11_traj_exact :
     let (w₁, w₂) := roundsToTrajs [(-1, 1), (-2, 2), (-3, 3), (-4, 4), (-5, 5)]
     expectedReturnTime binomial11Dist w₁ w₂ = 955 / 256 := by
-  decide
+  decide +kernel
 
 /-- Comparison against naive no-check-in (`965/128`), 2-round (`633/128`), and 3-round (`969/256`). -/
 theorem binomial11_beats_baselines :
@@ -86,7 +86,7 @@ theorem binomial11_beats_baselines :
     expectedReturnTime binomial11Dist r2a r2b = 633 / 128 ∧
     expectedReturnTime binomial11Dist r3a r3b = 969 / 256 ∧
     (955 : ℚ) / 256 < 969 / 256 := by
-  decide
+  decide +kernel
 
 /-! ### Example 2: Asymmetric Distribution on `[-1, 3]` -/
 
@@ -108,17 +108,17 @@ def asymmetric2Dist : DiscreteDist (-1, 3) where
     have h3 : x ≠ 2 := by omega
     have h4 : x ≠ 3 := by omega
     simp [h1, h2, h3, h4]
-  sum_one := by decide
+  sum_one := by decide +kernel
 
 theorem asymmetric2_syncDP :
     syncDPTableSolve asymmetric2Dist =
       { optExpectedTime := 18 / 5, rounds := [(-1, 3)] } := by
-  decide
+  decide +kernel
 
 theorem asymmetric2_traj_exact :
     let (w₁, w₂) := roundsToTrajs [(-1, 3)]
     expectedReturnTime asymmetric2Dist w₁ w₂ = 18 / 5 := by
-  decide
+  decide +kernel
 
 /-! ### Example 3: One-Sided Support `[2, 4]` (Tight Speed-of-Light Global Optimum!) -/
 
@@ -138,12 +138,12 @@ def oneSided2Dist : DiscreteDist (2, 4) where
     have h3 : x ≠ 3 := by omega
     have h4 : x ≠ 4 := by omega
     simp [h2, h3, h4]
-  sum_one := by decide
+  sum_one := by decide +kernel
 
 theorem oneSided2_syncDP :
     syncDPTableSolve oneSided2Dist =
       { optExpectedTime := 11 / 2, rounds := [(0, 4)] } := by
-  decide
+  decide +kernel
 
 /-- On one-sided `[2, 4]`, `[(0, 4)]` achieves `11/2 = 2 · E[|X|]`, hence is globally optimal over
 **all** possible 2-agent strategies! -/
@@ -154,8 +154,8 @@ theorem oneSided2_globally_optimal :
       expectedReturnTime oneSided2Dist w₁ w₂ ≤ expectedReturnTime oneSided2Dist u₁ u₂ := by
   have hval :
       let (w₁, w₂) := roundsToTrajs [(0, 4)]
-      expectedReturnTime oneSided2Dist w₁ w₂ = 11 / 2 := by decide
-  have hlb : 2 * expectedAbs oneSided2Dist = 11 / 2 := by decide
+      expectedReturnTime oneSided2Dist w₁ w₂ = 11 / 2 := by decide +kernel
+  have hlb : 2 * expectedAbs oneSided2Dist = 11 / 2 := by decide +kernel
   refine ⟨hval, ?_⟩
   intro u₁ u₂ hcov
   rw [hval, ← hlb]
@@ -185,7 +185,7 @@ def asyncBeatsSyncDist : DiscreteDist (-3, 3) where
     have h5 : x ≠ 2 := by omega
     have h6 : x ≠ 3 := by omega
     simp [h1, h2, h3, h4, h5, h6]
-  sum_one := by decide
+  sum_one := by decide +kernel
 
 /-- Synchronized check-ins achieve `127/23 ≈ 5.5217`, whereas the asynchronous wave pair
 `([(3, 0)], [(1, 0), (2, 0), (3, 0)])` achieves `117/23 ≈ 5.0870`! -/
@@ -194,6 +194,6 @@ theorem async_strictly_beats_sync :
     expectedReturnTime asyncBeatsSyncDist
       (leftWaveToTraj [(3, 0)]) (rightWaveToTraj [(1, 0), (2, 0), (3, 0)]) = 117 / 23 ∧
     (117 : ℚ) / 23 < 127 / 23 := by
-  decide
+  decide +kernel
 
 end FindingRandomParticle.TwoPeople

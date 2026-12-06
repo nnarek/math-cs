@@ -79,14 +79,12 @@ lemma mem_nextRounds_iff {L R l r l' r' : ℤ} (hLl : L ≤ l) (hrR : r ≤ R) :
     (l', r') ∈ nextRounds L R l r ↔
       L ≤ l' ∧ l' ≤ l ∧ r ≤ r' ∧ r' ≤ R ∧ (l' < l ∨ r < r') := by
   unfold nextRounds
-  simp only [List.mem_filter, List.mem_flatMap, List.mem_map, List.mem_range,
-    decide_eq_true_eq, Prod.mk.injEq]
+  simp [List.mem_filter, List.mem_flatMap, List.mem_map, List.mem_range]
   constructor
-  · rintro ⟨⟨a, ⟨i, hi, rfl⟩, b, ⟨j, hj, rfl⟩, rfl, rfl⟩, hexp⟩
-    refine ⟨by omega, by omega, by omega, by omega, hexp⟩
+  · rintro ⟨⟨a, ha, b, hb, rfl, rfl⟩, hexp⟩
+    exact ⟨by omega, by omega, by omega, by omega, hexp⟩
   · rintro ⟨h1, h2, h3, h4, hexp⟩
-    refine ⟨⟨l', ⟨(l' - L).toNat, by omega, by omega⟩,
-      r', ⟨(r' - r).toNat, by omega, by omega⟩, rfl, rfl⟩, hexp⟩
+    exact ⟨⟨(l' - L).toNat, by omega, (r' - r).toNat, by omega, by omega, by omega⟩, hexp⟩
 
 /-- Fuel-indexed backward Bellman DP returning `(optimalCost, optimalRounds)` from `[l, r]`. -/
 def syncDPFuel {bounds : ℤ × ℤ} (D : DiscreteDist bounds) : ℕ → ℤ → ℤ → ℚ × List (ℤ × ℤ)
@@ -147,10 +145,9 @@ private lemma foldl_min_mem {α : Type} (f : α → ℚ × List (ℤ × ℤ)) (i
     simp only [List.foldl_cons]
     set step := if (f a).1 < init.1 then f a else init
     rcases ih step with h | ⟨p, hp, hres⟩
-    · dsimp [step] at h
-      split_ifs at h
-      · right; exact ⟨a, by simp, h⟩
-      · left; exact h
+    · by_cases hc : (f a).1 < init.1
+      · right; exact ⟨a, by simp, by simpa [step, hc] using h⟩
+      · left; simpa [step, hc] using h
     · right; exact ⟨p, List.mem_cons_of_mem a hp, hres⟩
 
 lemma syncDPFuel_le_of_valid {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (k : ℕ) :
@@ -200,9 +197,11 @@ lemma syncDPFuel_le_of_valid {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (k 
               q :: (syncDPFuel D k' q.1 q.2).2))
             (roundCost D l r p0.1 p0.2 + (syncDPFuel D k' p0.1 p0.2).1,
               p0 :: (syncDPFuel D k' p0.1 p0.2).2) ps
+          have hsum : roundCost D l r l' r' + (syncDPFuel D k' l' r').1 ≤
+              roundCost D l r l' r' + syncPlanCost D l' r' rest := add_le_add le_rfl hih
           rcases List.mem_cons.mp hmem with rfl | hps
-          · exact le_trans hfold.1 (add_le_add_left hih _)
-          · exact le_trans (hfold.2 (l', r') hps) (add_le_add_left hih _)
+          · exact le_trans hfold.1 hsum
+          · exact le_trans (hfold.2 (l', r') hps) hsum
 
 lemma syncDPFuel_valid_and_exact {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (k : ℕ) :
     ∀ (l r : ℤ),
@@ -221,7 +220,7 @@ lemma syncDPFuel_valid_and_exact {bounds : ℤ × ℤ} (D : DiscreteDist bounds)
     by_cases hdone : l ≤ leftBound bounds ∧ rightBound bounds ≤ r
     · simp [syncDPFuel, hdone, ValidSyncPlan, syncPlanCost]
     · simp only [syncDPFuel, hdone, ↓reduceIte]
-      have hne : (nextRounds (leftBound bounds) (rightBound bounds) l r).Nonempty := by
+      have hne : ∃ p, p ∈ nextRounds (leftBound bounds) (rightBound bounds) l r := by
         by_cases hl : leftBound bounds < l
         · exact ⟨(l - 1, r), (mem_nextRounds_iff hLl hrR).mpr ⟨by omega, by omega, le_rfl, hrR, Or.inl (by omega)⟩⟩
         · have hr : r < rightBound bounds := by omega
@@ -243,9 +242,13 @@ lemma syncDPFuel_valid_and_exact {bounds : ℤ × ℤ} (D : DiscreteDist bounds)
         have hk' : remCells (leftBound bounds) (rightBound bounds) l' r' ≤ k' := by
           unfold remCells at hk ⊢; omega
         rcases ih l' r' h1 h4 hk' with ⟨hval', hcost'⟩
-        rw [heq]
-        refine ⟨⟨h1, h2, h3, h4, hexp, hval'⟩, ?_⟩
-        simp only [f, syncPlanCost, hcost']
+        have key : ∀ res : ℚ × List (ℤ × ℤ), res = f (l', r') →
+            ValidSyncPlan (leftBound bounds) (rightBound bounds) l r res.2 ∧
+            syncPlanCost D l r res.2 = res.1 := by
+          rintro res rfl
+          refine ⟨⟨h1, h2, h3, h4, hexp, hval'⟩, ?_⟩
+          simp only [f, syncPlanCost, hcost']
+        exact key _ heq
 
 /-- **Exact Optimality Theorem Over All Synchronized Check-In Plans**:
 `syncDPRounds D` is a valid synchronized plan achieving `syncDPVal D`, and no valid synchronized

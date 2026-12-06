@@ -22,20 +22,20 @@ open Filter Topology
 namespace TreeCutting
 
 /-- Vertical step per row in the optimal V-wave chevron schedule: `τ_y = 7/11`. -/
-def tauY : ℝ := 7 / 11
+noncomputable def tauY : ℝ := 7 / 11
 
 /-- Horizontal step per column along the V-wave wings: `τ_x = 4/11`. -/
-def tauX : ℝ := 4 / 11
+noncomputable def tauX : ℝ := 4 / 11
 
 /-- Asymmetry shift between left and right wings of the V-wave: `s = 2/11`. -/
-def wingShift : ℝ := 2 / 11
+noncomputable def wingShift : ℝ := 2 / 11
 
 /--
 Exact death-time profile of the infinite half-plane V-wave schedule:
 * `t(x, y) = (7/11) y + (4/11) x` for `x ≥ 0`
 * `t(x, y) = (7/11) y + (4/11) (-x) + 2/11` for `x < 0`
 -/
-def vWaveTime (x y : ℤ) : ℝ :=
+noncomputable def vWaveTime (x y : ℤ) : ℝ :=
   if 0 ≤ x then tauY * (y : ℝ) + tauX * (x : ℝ)
   else tauY * (y : ℝ) + tauX * (-(x : ℝ)) + wingShift
 
@@ -43,7 +43,7 @@ def vWaveTime (x y : ℤ) : ℝ :=
 Total work delivered by worker `(x, y)` to each of its three downward Moore neighbors
 `(x - 1, y + 1)`, `(x, y + 1)`, `(x + 1, y + 1)` in the infinite half-plane V-wave.
 -/
-def vWaveDownWork (x dx : ℤ) : ℝ :=
+noncomputable def vWaveDownWork (x dx : ℤ) : ℝ :=
   if x = 0 then
     if dx = 0 then 7 / 11
     else if dx = 1 then 4 / 11
@@ -107,8 +107,8 @@ lemma vWave_apex_disjoint_intervals (y : ℤ) :
   constructor
   · norm_num; ring
   constructor
-  · norm_num; ring
-  · norm_num; ring
+  · norm_num
+  · norm_num
 
 /--
 **Exact Work Balance for Every Tree `(x, y + 1)`**:
@@ -178,8 +178,11 @@ lemma vWave_neg1_deadlines (y : ℤ) :
     vWaveTime (-2) (y + 1) = vWaveTime (-1) y + 1 := by
   simp only [vWaveTime, tauY, tauX, wingShift]
   push_cast
-  constructor <;> [norm_num; ring]
-  all_goals norm_num; ring
+  constructor
+  · norm_num; ring
+  constructor
+  · norm_num; ring
+  · norm_num; ring
 
 /--
 Every left-wing worker `(x, y)` with `x ≤ -2` finishes its three downward targets within
@@ -254,15 +257,16 @@ theorem T_square_div_le (n : ℕ) (hn : 6 ≤ n) :
 -/
 theorem limsup_T_square_div_le :
     Filter.limsup (fun n : ℕ => T_square n / (n : ℝ)) atTop ≤ (7 : ℝ) / 22 := by
-  refine Filter.limsup_le_of_le ?_ ?_
-  · refine ⟨0, Filter.eventually_atTop.2 ⟨1, fun n hn => ?_⟩⟩
-    have hn_pos : (0 : ℝ) ≤ n := by exact_mod_cast (Nat.zero_le n)
+  have hnonneg : ∀ n : ℕ, 0 ≤ T_square n / (n : ℝ) := by
+    intro n
     have hT : 0 ≤ T_square n := by
       unfold T_square optTime
       apply Real.sInf_nonneg
       rintro T ⟨sched, hT⟩
       exact le_trans (makespan_nonneg sched) hT
-    exact div_nonneg hT hn_pos
+    exact div_nonneg hT (Nat.cast_nonneg n)
+  refine Filter.limsup_le_of_le ?_ ?_
+  · exact Filter.isCoboundedUnder_le_of_le atTop hnonneg
   · exact Filter.eventually_atTop.2 ⟨6, fun n hn => T_square_div_le n hn⟩
 
 end TreeCutting

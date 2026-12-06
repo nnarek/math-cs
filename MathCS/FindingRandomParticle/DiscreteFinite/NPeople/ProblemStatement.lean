@@ -48,16 +48,20 @@ structure DiscreteDist (bounds : ℤ × ℤ) where
   prob : ℤ → ℚ
   nonneg : ∀ x : ℤ, 0 ≤ prob x
   support_subset : ∀ x : ℤ, x < bounds.1 ∨ bounds.2 < x → prob x = 0
-  sum_one : ((List.Ico bounds.1 (bounds.2 + 1)).map prob).sum = 1
+  sum_one : ((Int.range bounds.1 (bounds.2 + 1)).map prob).sum = 1
 
 /-- The list of all integer cells in `[bounds.1, bounds.2]` with positive probability. -/
 def supportList {bounds : ℤ × ℤ} (D : DiscreteDist bounds) : List ℤ :=
-  (List.Ico bounds.1 (bounds.2 + 1)).filter (fun x => decide (D.prob x ≠ 0))
+  (Int.range bounds.1 (bounds.2 + 1)).filter (fun x => decide (D.prob x ≠ 0))
 
 lemma mem_supportList_iff {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (x : ℤ) :
     x ∈ supportList D ↔ bounds.1 ≤ x ∧ x ≤ bounds.2 ∧ D.prob x ≠ 0 := by
-  simp only [supportList, List.mem_filter, List.mem_Ico, decide_eq_true_eq]
-  omega
+  simp only [supportList, List.mem_filter, Int.mem_range_iff, decide_eq_true_eq]
+  constructor
+  · rintro ⟨⟨h1, h2⟩, h3⟩
+    exact ⟨h1, by omega, h3⟩
+  · rintro ⟨h1, h2, h3⟩
+    exact ⟨⟨h1, by omega⟩, h3⟩
 
 lemma prob_pos_of_mem_support {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {x : ℤ}
     (hx : x ∈ supportList D) : 0 < D.prob x := by
@@ -67,7 +71,7 @@ lemma prob_pos_of_mem_support {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {x
 lemma supportList_nonempty {bounds : ℤ × ℤ} (D : DiscreteDist bounds) :
     supportList D ≠ [] := by
   intro h
-  have hzero : ∀ x ∈ List.Ico bounds.1 (bounds.2 + 1), D.prob x = 0 := by
+  have hzero : ∀ x ∈ Int.range bounds.1 (bounds.2 + 1), D.prob x = 0 := by
     intro x hx
     by_contra hne
     have hmem : x ∈ supportList D := by
@@ -75,7 +79,7 @@ lemma supportList_nonempty {bounds : ℤ × ℤ} (D : DiscreteDist bounds) :
       exact ⟨hx, by simp [hne]⟩
     rw [h] at hmem
     exact List.not_mem_nil hmem
-  have hsum : ((List.Ico bounds.1 (bounds.2 + 1)).map D.prob).sum = 0 := by
+  have hsum : ((Int.range bounds.1 (bounds.2 + 1)).map D.prob).sum = 0 := by
     apply List.sum_eq_zero
     intro q hq
     rcases List.mem_map.mp hq with ⟨x, hx, rfl⟩
@@ -140,7 +144,7 @@ lemma no_stay_away (w : ParityTraj) (t : ℕ) (hne : posAt w t ≠ 0) :
   intro heq
   have h1 := w.parity_away t hne
   have hne' : posAt w (t + 1) ≠ 0 := by rw [heq]; exact hne
-  have h2 := w.parity_away (t + 1) hne'
+  have h2 : posAt w (t + 1) % 2 = ((t + 1 : ℕ) : ℤ) % 2 := w.parity_away (t + 1) hne'
   rw [heq] at h2
   have h3 : (t : ℤ) % 2 = ((t + 1 : ℕ) : ℤ) % 2 := h1.symm.trans h2
   omega
@@ -158,6 +162,8 @@ lemma posAt_lipschitz_le (w : ParityTraj) {t₁ t₂ : ℕ} (h : t₁ ≤ t₂) 
           (posAt w (k + 1) - posAt w k) + (posAt w k - posAt w t₁) := by ring
       rw [this]
       exact abs_add_le _ _
+    -- `induction` yields `k.succ`, while `hstep`/`htri` use `k + 1`; restate to align atoms.
+    show |posAt w (k + 1) - posAt w t₁| ≤ ((k + 1 : ℕ) : ℤ) - (t₁ : ℤ)
     omega
 
 /-- Symmetric 1-Lipschitzness of any `ParityTraj`. -/
@@ -167,7 +173,7 @@ lemma posAt_lipschitz (w : ParityTraj) (t₁ t₂ : ℕ) :
   · have h1 := posAt_lipschitz_le w h
     rw [abs_sub_comm (posAt w t₁) (posAt w t₂)]
     have h2 : |(t₁ : ℤ) - (t₂ : ℤ)| = (t₂ : ℤ) - (t₁ : ℤ) := by
-      rw [abs_of_nonpos]; omega
+      rw [abs_of_nonpos] <;> omega
     omega
   · have h1 := posAt_lipschitz_le w h
     have h2 : |(t₁ : ℤ) - (t₂ : ℤ)| = (t₁ : ℤ) - (t₂ : ℤ) := by
@@ -299,7 +305,7 @@ lemma firstVisitN_spec {N : ℕ} (Y : StrategyN N) (x : ℤ) (hcov : coversCellN
         have h2 : (l₁ ++ t₁ :: l₂)[t]? = some t := by rw [← hEq]; exact hidx
         rw [List.getElem?_append_left (by omega)] at h2
         exact List.mem_of_getElem? h2
-      exact Bool.eq_false_iff.mpr (fun htrue => hnot t ht_in_l₁ htrue)
+      simpa using hnot t ht_in_l₁
     have htrue : P t = true := by
       simp only [P, List.any_eq_true, decide_eq_true_eq]
       exact ⟨i, List.mem_finRange i, hit⟩
@@ -364,7 +370,8 @@ lemma agentCompletion_exists_witness (w : ParityTraj) (x : ℤ) (t₀ : ℕ) :
   have hB_pos : posAt w B = 0 := posAt_ge_len w (le_max_left _ _)
   have hB_cost : returnCostAt w B = B := by simp [returnCostAt, hB_pos]
   have hB_cone : |posAt w B - x| ≤ (B : ℤ) - (t₀ : ℤ) := by
-    rw [hB_pos]; simp only [zero_sub, abs_neg]; omega
+    have hB_natAbs : t₀ + x.natAbs ≤ B := le_max_right _ _
+    rw [hB_pos]; simp only [zero_sub, abs_neg, Int.abs_eq_natAbs]; omega
   have hB_ge : t₀ ≤ B := le_trans (Nat.le_add_right _ _) (le_max_right _ _)
   have hgen : ∀ (l : List ℕ) (acc : ℕ),
       (∀ s ∈ l, canIntercept w x t₀ s = true) →
@@ -381,7 +388,7 @@ lemma agentCompletion_exists_witness (w : ParityTraj) (x : ℤ) (t₀ : ℕ) :
       · rcases le_total acc (returnCostAt w hd) with hle | hle
         · rw [min_eq_left hle]; exact hacc
         · rw [min_eq_right hle]
-          exact ⟨hd, hl hd (List.mem_cons_self _ _), rfl⟩
+          exact ⟨hd, hl hd List.mem_cons_self, rfl⟩
   rcases hgen ((List.range (B + 1)).filter (fun t => canIntercept w x t₀ t)) B
     (fun s hs => (List.mem_filter.mp hs).2)
     ⟨B, by simp [canIntercept, hB_ge, hB_cone], hB_cost⟩ with ⟨t, ht_int, ht_eq⟩
@@ -428,12 +435,12 @@ lemma completionTimeN_le {N : ℕ} (Y : StrategyN N) (x : ℤ) (M : ℕ)
 /-- Expected full-return completion time `E[T(X | Y)]` over `D`. -/
 def expectedReturnTimeN {bounds : ℤ × ℤ} {N : ℕ}
     (D : DiscreteDist bounds) (Y : StrategyN N) : ℚ :=
-  ((List.Ico bounds.1 (bounds.2 + 1)).map (fun x =>
+  ((Int.range bounds.1 (bounds.2 + 1)).map (fun x =>
     D.prob x * (completionTimeN Y x : ℚ))).sum
 
 /-- Expected distance from origin `E[|X|]`. -/
 def expectedAbsDist {bounds : ℤ × ℤ} (D : DiscreteDist bounds) : ℚ :=
-  ((List.Ico bounds.1 (bounds.2 + 1)).map (fun x =>
+  ((Int.range bounds.1 (bounds.2 + 1)).map (fun x =>
     D.prob x * (x.natAbs : ℚ))).sum
 
 /-- Universal wireless lower bound: even with instantaneous remote communication,
@@ -444,7 +451,7 @@ lemma completionTimeN_ge_two_abs {N : ℕ} (hN : 0 < N) (Y : StrategyN N) (x : �
   rcases firstVisitN_spec Y x hcov with ⟨_, ⟨i₀, hi₀⟩, _⟩
   have h1 : x.natAbs ≤ firstVisitN Y x := by
     have habs := posAt_abs_le (Y i₀) (firstVisitN Y x)
-    rw [hi₀] at habs
+    rw [hi₀, Int.abs_eq_natAbs] at habs
     omega
   rcases agentCompletion_exists_witness (Y i₀) x (firstVisitN Y x) with ⟨t, ht₀, hcone, hEq⟩
   have h2 : firstVisitN Y x + x.natAbs ≤ returnCostAt (Y i₀) t := by
@@ -453,6 +460,7 @@ lemma completionTimeN_ge_two_abs {N : ℕ} (hN : 0 < N) (Y : StrategyN N) (x : �
       have := abs_sub_abs_le_abs_sub x (posAt (Y i₀) t)
       rw [abs_sub_comm] at this
       exact this
+    rw [Int.abs_eq_natAbs x, Int.abs_eq_natAbs (posAt (Y i₀) t)] at htri
     omega
   have h3 : agentCompletion (Y i₀) x (firstVisitN Y x) ≤ completionTimeN Y x :=
     agentCompletion_le_completionTimeN Y x i₀
@@ -469,7 +477,7 @@ theorem wireless_lower_bound {bounds : ℤ × ℤ} {N : ℕ} (hN : 0 < N)
     (D : DiscreteDist bounds) (Y : StrategyN N) (hcov : CoversDistN D Y) :
     2 * expectedAbsDist D ≤ expectedReturnTimeN D Y := by
   have hlist : ∀ l : List ℤ,
-      (∀ x ∈ l, x ∈ List.Ico bounds.1 (bounds.2 + 1)) →
+      (∀ x ∈ l, x ∈ Int.range bounds.1 (bounds.2 + 1)) →
       2 * (l.map (fun x => D.prob x * (x.natAbs : ℚ))).sum ≤
       (l.map (fun x => D.prob x * (completionTimeN Y x : ℚ))).sum := by
     intro l
@@ -485,7 +493,7 @@ theorem wireless_lower_bound {bounds : ℤ × ℤ} {N : ℕ} (hN : 0 < N)
         · simp [hp]
         · have hx_mem : x ∈ supportList D := by
             rw [supportList, List.mem_filter]
-            exact ⟨hl x (List.mem_cons_self _ _), by simp [hp]⟩
+            exact ⟨hl x List.mem_cons_self, by simp [hp]⟩
           have hge : 2 * x.natAbs ≤ completionTimeN Y x :=
             completionTimeN_ge_two_abs hN Y x (hcov x hx_mem)
           have hgeQ : (2 : ℚ) * (x.natAbs : ℚ) ≤ (completionTimeN Y x : ℚ) := by
@@ -493,6 +501,6 @@ theorem wireless_lower_bound {bounds : ℤ × ℤ} {N : ℕ} (hN : 0 < N)
           have hnn : 0 ≤ D.prob x := D.nonneg x
           nlinarith
       linarith
-  exact hlist (List.Ico bounds.1 (bounds.2 + 1)) (fun _ h => h)
+  exact hlist (Int.range bounds.1 (bounds.2 + 1)) (fun _ h => h)
 
 end FindingRandomParticle.NPeople

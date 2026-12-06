@@ -1,4 +1,4 @@
-import MathCS.FindingRandomParticle.DynamicProgramming
+import MathCS.FindingRandomParticle.DiscreteFinite.«1Person».DynamicProgramming
 
 /-!
 # Exact Optimality of the Backward DP and Zigzag Turning-Point Strategy
@@ -145,10 +145,14 @@ lemma potential_step_stay {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (l r p
   have hQ : 0 ≤ remProb D l r := remProb_nonneg D l r
   have hstep : |s.toInt| = 1 := by cases s <;> decide
   have hdl : ((|pos - l| : ℤ) : ℚ) ≤ 1 + ((|(pos + s.toInt) - l| : ℤ) : ℚ) := by
-    have : |pos - l| ≤ 1 + |(pos + s.toInt) - l| := by cases s <;> simp [Step.toInt] <;> omega
+    have h := abs_sub_abs_le_abs_sub (pos - l) (pos + s.toInt - l)
+    rw [show pos - l - (pos + s.toInt - l) = -s.toInt by ring, abs_neg, hstep] at h
+    have : |pos - l| ≤ 1 + |(pos + s.toInt) - l| := by linarith
     exact_mod_cast this
   have hdr : ((|pos - r| : ℤ) : ℚ) ≤ 1 + ((|(pos + s.toInt) - r| : ℤ) : ℚ) := by
-    have : |pos - r| ≤ 1 + |(pos + s.toInt) - r| := by cases s <;> simp [Step.toInt] <;> omega
+    have h := abs_sub_abs_le_abs_sub (pos - r) (pos + s.toInt - r)
+    rw [show pos - r - (pos + s.toInt - r) = -s.toInt by ring, abs_neg, hstep] at h
+    have : |pos - r| ≤ 1 + |(pos + s.toInt) - r| := by linarith
     exact_mod_cast this
   unfold potential
   rw [add_min]
@@ -168,8 +172,7 @@ lemma dpValState_expand_left {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l 
   simp only [dpValFuel, Side.pos]
   have hnotL : ¬(l ≤ leftBound bounds) := by omega
   have hcast : ((l - (l - 1) : ℤ) : ℚ) = 1 := by push_cast; ring
-  split_ifs with h1 h2 h3
-  · omega
+  split_ifs with h1 h2
   · omega
   · rw [hcast, one_mul]
   · rw [hcast, one_mul]
@@ -183,10 +186,9 @@ lemma dpValState_expand_right {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l
   simp only [dpValFuel, Side.pos]
   have hnotR : ¬(rightBound bounds ≤ r) := by omega
   have hcast : ((r + 1 - r : ℤ) : ℚ) = 1 := by push_cast; ring
-  split_ifs with h1 h2 h3
+  split_ifs with h1 h2
   · omega
   · rw [hcast, one_mul]
-  · omega
   · rw [hcast, one_mul]
     exact min_le_right _ _
 
@@ -212,7 +214,7 @@ lemma remExpectedTime_cons_expand_left {bounds : ℤ × ℤ} (D : DiscreteDist b
     simp only [unsearched, Finset.mem_filter] at hx
     omega
   rw [remExpectedTime_cons_stay D hpos .left ss]
-  simp only [Step.toInt, add_neg_eq_sub]
+  simp only [Step.toInt, ← sub_eq_add_neg]
   congr 1
   unfold remExpectedTime
   have hsub : unsearched bounds (l - 1) r ⊆ unsearched bounds l r := by
@@ -221,7 +223,7 @@ lemma remExpectedTime_cons_expand_left {bounds : ℤ × ℤ} (D : DiscreteDist b
     exact ⟨hx.1, by omega⟩
   rw [← Finset.sum_subset hsub]
   intro x hx hnot
-  simp only [unsearched, Finset.mem_filter] at hx hnot
+  simp only [unsearched, Finset.mem_filter, Finset.mem_Icc] at hx hnot
   have hxeq : x = l - 1 := by omega
   subst hxeq
   have hhit : firstHitAux (l - 1) (positions (l - 1) ss) = 0 := by
@@ -246,7 +248,7 @@ lemma remExpectedTime_cons_expand_right {bounds : ℤ × ℤ} (D : DiscreteDist 
     exact ⟨hx.1, by omega⟩
   rw [← Finset.sum_subset hsub]
   intro x hx hnot
-  simp only [unsearched, Finset.mem_filter] at hx hnot
+  simp only [unsearched, Finset.mem_filter, Finset.mem_Icc] at hx hnot
   have hxeq : x = r + 1 := by omega
   subst hxeq
   have hhit : firstHitAux (r + 1) (positions (r + 1) ss) = 0 := by
@@ -334,23 +336,24 @@ theorem potential_le_remExpectedTime {bounds : ℤ × ℤ} (D : DiscreteDist bou
       have hpos_eq : pos = l := by
         have hle : ¬(pos < l) := fun h => by have := hpl h; omega
         cases s <;> simp [Step.toInt] at hExpL <;> omega
-      subst hs; subst hpos_eq
+      subst hs; subst pos
       rw [remExpectedTime_cons_expand_left D hlr ss]
       have hcov' : CoversOutside bounds (l - 1) r (l - 1) ss := by
         intro x h1 h2 hout
         have := hcov_tail x h1 h2 (by omega)
-        simpa [Step.toInt, add_neg_eq_sub] using this
+        simpa [Step.toInt, ← sub_eq_add_neg] using this
       have hih := ih (l - 1) r (l - 1) (by omega) (by omega) hrR (by omega) (by omega) hcov'
       rw [potential_at_left D hlr]
       rw [potential_at_left D (by omega : l - 1 ≤ r)] at hih
-      exact le_trans (dpValState_expand_left D hExpL.2 hrR) (add_le_add_left hih _)
+      have hexp := dpValState_expand_left D hExpL.2 hrR
+      linarith
     · by_cases hExpR : pos + s.toInt = r + 1 ∧ r < rightBound bounds
       · -- Expanding right boundary from r to r + 1
         have hs : s = .right := by cases s <;> simp [Step.toInt] at hExpR ⊢ <;> omega
         have hpos_eq : pos = r := by
           have hle : ¬(r < pos) := fun h => by have := hpr h; omega
           cases s <;> simp [Step.toInt] at hExpR <;> omega
-        subst hs; subst hpos_eq
+        subst hs; subst pos
         rw [remExpectedTime_cons_expand_right D hlr ss]
         have hcov' : CoversOutside bounds l (r + 1) (r + 1) ss := by
           intro x h1 h2 hout
@@ -359,7 +362,8 @@ theorem potential_le_remExpectedTime {bounds : ℤ × ℤ} (D : DiscreteDist bou
         have hih := ih l (r + 1) (r + 1) hLl (by omega) (by omega) (by omega) (by omega) hcov'
         rw [potential_at_right D hlr]
         rw [potential_at_right D (by omega : l ≤ r + 1)] at hih
-        exact le_trans (dpValState_expand_right D hLl hExpR.2) (add_le_add_left hih _)
+        have hexp := dpValState_expand_right D hLl hExpR.2
+        linarith
       · -- Staying within [l, r] (or outside an already-reached boundary)
         rw [remExpectedTime_cons_stay D hpos_ne s ss]
         have hpl' : pos + s.toInt < l → l = leftBound bounds := by
@@ -379,7 +383,8 @@ theorem potential_le_remExpectedTime {bounds : ℤ × ℤ} (D : DiscreteDist bou
             have hnot : ¬(r < rightBound bounds) := fun hR => hExpR ⟨heq, hR⟩
             omega
         have hih := ih l r (pos + s.toInt) hLl hlr hrR hpl' hpr' hcov_tail
-        exact le_trans (potential_step_stay D l r pos s) (add_le_add_left hih _)
+        have hstep := potential_step_stay D l r pos s
+        linarith
 
 /-- **Universal DP Lower Bound**: Every covering walk `w` has expected discovery time `≥ dpVal D`. -/
 theorem dpVal_le_expectedTime {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (w : List Step)
@@ -400,7 +405,7 @@ lemma positions_replicate_right_dropLast_not_mem (pos : ℤ) (n : ℕ) (x : ℤ)
   | succ k ih =>
     simp only [List.replicate_succ, positions, Step.toInt]
     have hne : positions (pos + 1) (List.replicate k Step.right) ≠ [] := by
-      cases k <;> simp [positions]
+      cases k <;> simp [positions, List.replicate_succ]
     rw [List.dropLast_cons_of_ne_nil hne, List.mem_cons, not_or]
     refine ⟨by omega, ih (pos + 1) (by omega)⟩
 
@@ -412,7 +417,7 @@ lemma positions_replicate_left_dropLast_not_mem (pos : ℤ) (n : ℕ) (x : ℤ)
   | succ k ih =>
     simp only [List.replicate_succ, positions, Step.toInt]
     have hne : positions (pos + -1) (List.replicate k Step.left) ≠ [] := by
-      cases k <;> simp [positions]
+      cases k <;> simp [positions, List.replicate_succ]
     rw [List.dropLast_cons_of_ne_nil hne, List.mem_cons, not_or]
     refine ⟨by omega, ih (pos + -1) (by omega)⟩
 
@@ -446,7 +451,7 @@ lemma remExpectedTime_segment_right {bounds : ℤ × ℤ} (D : DiscreteDist boun
       ∑ x ∈ unsearched bounds l (r + 1), D.prob x * (firstHitAux x (positions (r + 1) rest) : ℚ) =
       ∑ x ∈ unsearched bounds l r, D.prob x * (firstHitAux x (positions (r + 1) rest) : ℚ) := by
     refine Finset.sum_subset hsub (fun x hx hnot => ?_)
-    simp only [unsearched, Finset.mem_filter] at hx hnot
+    simp only [unsearched, Finset.mem_filter, Finset.mem_Icc] at hx hnot
     have hxeq : x = r + 1 := by omega
     subst hxeq
     have hhit : firstHitAux (r + 1) (positions (r + 1) rest) = 0 := by
@@ -487,7 +492,7 @@ lemma remExpectedTime_segment_left {bounds : ℤ × ℤ} (D : DiscreteDist bound
       ∑ x ∈ unsearched bounds (l - 1) r, D.prob x * (firstHitAux x (positions (l - 1) rest) : ℚ) =
       ∑ x ∈ unsearched bounds l r, D.prob x * (firstHitAux x (positions (l - 1) rest) : ℚ) := by
     refine Finset.sum_subset hsub (fun x hx hnot => ?_)
-    simp only [unsearched, Finset.mem_filter] at hx hnot
+    simp only [unsearched, Finset.mem_filter, Finset.mem_Icc] at hx hnot
     have hxeq : x = l - 1 := by omega
     subst hxeq
     have hhit : firstHitAux (l - 1) (positions (l - 1) rest) = 0 := by
@@ -521,7 +526,7 @@ lemma dpWalkFuel_covers_and_exact {bounds : ℤ × ℤ} (D : DiscreteDist bounds
       have hb := snd_le_rightBound bounds
       omega
     · simp only [dpWalkFuel, dpValFuel, remExpectedTime,
-        unsearched_eq_empty_of_covered (le_of_eq hLR.1) (le_of_eq hLR.2), Finset.sum_empty]
+        unsearched_eq_empty_of_covered (le_of_eq hLR.1) (le_of_eq hLR.2.symm), Finset.sum_empty]
   | succ k' ih =>
     intro l r side hLl hlr hrR hk
     have hnotBoth : ¬(l ≤ leftBound bounds ∧ rightBound bounds ≤ r) := by
@@ -552,10 +557,9 @@ lemma dpWalkFuel_covers_and_exact {bounds : ℤ × ℤ} (D : DiscreteDist bounds
         · exact hcov' x h1 h2 (by omega)
       · rw [remExpectedTime_segment_left D hpos_bounds.1 hpos_bounds.2, hval']
         have hnotL : ¬(l ≤ leftBound bounds) := by omega
-        split_ifs with h1 h2
-        · omega
+        split_ifs with h1
         · rfl
-        · simp only [dpChooseLeft, hnotL, h2, ↓reduceIte, decide_eq_true_eq] at hchoose
+        · simp only [dpChooseLeft, hnotL, h1, ↓reduceIte, decide_eq_true_eq] at hchoose
           exact (min_eq_left hchoose).symm
     · -- Going right to r + 1
       have hchooseF : dpChooseLeft D k' l r side = false := Bool.eq_false_iff.mpr hchoose
@@ -578,9 +582,8 @@ lemma dpWalkFuel_covers_and_exact {bounds : ℤ × ℤ} (D : DiscreteDist bounds
         · exact hcov' x h1 h2 (by omega)
       · rw [remExpectedTime_segment_right D hpos_bounds.1 hpos_bounds.2, hval']
         have hnotR : ¬(rightBound bounds ≤ r) := by omega
-        split_ifs with h1 h2
+        split_ifs with h1
         · rfl
-        · omega
         · simp only [dpChooseLeft, h1, hnotR, ↓reduceIte, decide_eq_false_iff_not, not_le] at hchooseF
           exact (min_eq_right (le_of_lt hchooseF)).symm
 
@@ -658,12 +661,10 @@ lemma walkFromWaypointsAux_compressMoves (ms : List (Side × ℤ)) :
       · cases d1 with
         | left =>
           rcases hval with ⟨_, hrest⟩
-          simp only [walkFromWaypointsAux, walkFromMovesAux]
-          rw [ih x1 hrest]
+          simp only [walkFromWaypointsAux, walkFromMovesAux, ih x1 hrest]
         | right =>
           rcases hval with ⟨_, hrest⟩
-          simp only [walkFromWaypointsAux, walkFromMovesAux]
-          rw [ih x1 hrest]
+          simp only [walkFromWaypointsAux, walkFromMovesAux, ih x1 hrest]
 
 lemma dpWalkFuel_eq_walkFromMoves_and_valid {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (k : ℕ) :
     ∀ (l r : ℤ) (side : Side), l ≤ r →

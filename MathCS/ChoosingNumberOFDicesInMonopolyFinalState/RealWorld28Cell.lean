@@ -1,6 +1,6 @@
-import MathCS.ChoosingNumberOFDicesINMonopolyFinalState.ProblemStatement
-import MathCS.ChoosingNumberOFDicesINMonopolyFinalState.ContractionAndOpt
-import MathCS.ChoosingNumberOFDicesINMonopolyFinalState.Algorithm
+import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.ProblemStatement
+import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.ContractionAndOpt
+import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.Algorithm
 
 /-!
 # Practical 28-Cell Real-World Monopoly Endgame (10× Smaller Rents, `M = 400`)

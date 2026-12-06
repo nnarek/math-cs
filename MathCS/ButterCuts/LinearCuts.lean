@@ -45,7 +45,7 @@ theorem gridCutArea_ge_amgm (B : ButterBox) {n : ℕ} (hn : 0 < n) (g : GridCut 
   have hz : 0 ≤ (g.k3 : ℝ) / B.c := le_of_lt (div_pos (Nat.cast_pos.mpr g.hk3) B.hc)
   have h3 := Real.geom_mean_le_arith_mean3_weighted
     (by norm_num : (0 : ℝ) ≤ 1 / 3) (by norm_num : (0 : ℝ) ≤ 1 / 3) (by norm_num : (0 : ℝ) ≤ 1 / 3)
-    (by norm_num : (1 : ℝ) / 3 + 1 / 3 + 1 / 3 = 1) hx hy hz
+    hx hy hz (by norm_num : (1 : ℝ) / 3 + 1 / 3 + 1 / 3 = 1)
   have hprod_eq : ((g.k1 : ℝ) / B.a) * ((g.k2 : ℝ) / B.b) * ((g.k3 : ℝ) / B.c) = (n : ℝ) / B.volume := by
     unfold ButterBox.volume
     have hprod : (g.k1 : ℝ) * (g.k2 : ℝ) * (g.k3 : ℝ) = (n : ℝ) := by
@@ -74,8 +74,10 @@ theorem gridCutArea_ge_amgm (B : ButterBox) {n : ℕ} (hn : 0 < n) (g : GridCut 
       rw [← Real.rpow_add hV]
       norm_num
     have hV13_ne : B.volume ^ ((1 : ℝ) / 3) ≠ 0 := ne_of_gt (Real.rpow_pos_of_pos hV _)
-    conv_lhs => rw [hV_split]
-    field_simp
+    calc B.volume * ((n : ℝ) ^ ((1 : ℝ) / 3) / B.volume ^ ((1 : ℝ) / 3))
+        = (B.volume ^ ((2 : ℝ) / 3) * B.volume ^ ((1 : ℝ) / 3)) *
+            ((n : ℝ) ^ ((1 : ℝ) / 3) / B.volume ^ ((1 : ℝ) / 3)) := by rw [← hV_split]
+      _ = (B.volume ^ ((2 : ℝ) / 3)) * ((n : ℝ) ^ ((1 : ℝ) / 3)) := by field_simp
   linarith
 
 /--
@@ -119,9 +121,8 @@ theorem gridCutArea_eq_amgm_of_cubes (B : ButterBox) {n : ℕ} (hn : 0 < n) (g :
         = ((n : ℝ) ^ ((2 : ℝ) / 3) * (n : ℝ) ^ ((1 : ℝ) / 3)) * s ^ 2 := by ring
       _ = (n : ℝ) ^ (((2 : ℝ) / 3) + ((1 : ℝ) / 3)) * s ^ 2 := by rw [← Real.rpow_add hn_pos]
       _ = (n : ℝ) * s ^ 2 := by norm_num
-  rw [hpow]
+  rw [mul_assoc (3 : ℝ), hpow]
   field_simp
-  ring
 
 /-! ### 2. Exact Computable Discrete Algorithm Over `ℚ` and Unconditional Optimality -/
 
@@ -160,15 +161,17 @@ theorem mem_factorizations3_of_gridCut {n : ℕ} (g : GridCut n) :
       _ ≤ g.k1 * (g.k2 * g.k3) := Nat.mul_le_mul_left g.k1 h23
       _ = g.k1 * g.k2 * g.k3 := (Nat.mul_assoc _ _ _).symm
       _ = n := g.prod_eq
-  have hmod1 : n % g.k1 = 0 := by
-    rw [← g.prod_eq, mul_assoc]
-    exact Nat.mul_mod_right g.k1 (g.k2 * g.k3)
-  have hdiv1 : n / g.k1 = g.k2 * g.k3 := by
-    rw [← g.prod_eq, mul_assoc]
-    exact Nat.mul_div_cancel_left (g.k2 * g.k3) g.hk1
-  have hk2_le : g.k2 ≤ g.k2 * g.k3 := Nat.le_mul_of_pos_right g.k2 g.hk3
+  have hk1p : 0 < g.k1 := g.hk1
+  have hk2p : 0 < g.k2 := g.hk2
+  have hk3p : 0 < g.k3 := g.hk3
+  have hn_eq : n = g.k1 * (g.k2 * g.k3) := by
+    rw [← mul_assoc]
+    exact g.prod_eq.symm
+  have hmod1 : n % g.k1 = 0 := Nat.mod_eq_zero_of_dvd ⟨g.k2 * g.k3, hn_eq⟩
+  have hdiv1 : n / g.k1 = g.k2 * g.k3 := Nat.div_eq_of_eq_mul_right hk1p hn_eq
+  have hk2_le : g.k2 ≤ g.k2 * g.k3 := Nat.le_mul_of_pos_right g.k2 hk3p
   have hmod2 : (g.k2 * g.k3) % g.k2 = 0 := Nat.mul_mod_right g.k2 g.k3
-  have hdiv2 : (g.k2 * g.k3) / g.k2 = g.k3 := Nat.mul_div_cancel_left g.k3 g.hk2
+  have hdiv2 : (g.k2 * g.k3) / g.k2 = g.k3 := Nat.mul_div_cancel_left g.k3 hk2p
   rw [List.mem_flatMap]
   refine ⟨g.k1, ?_, ?_⟩
   · rw [List.mem_map]
@@ -182,8 +185,8 @@ theorem mem_factorizations3_of_gridCut {n : ℕ} (g : GridCut n) :
 /-- Helper lemma: `List.foldl` minimum is ≤ initial element and ≤ every element in the list. -/
 private lemma foldl_min_le {α : Type*} (f : α → ℚ) :
     ∀ (l : List α) (init : α),
-      let m := l.foldl (fun best cur => if f cur < f best then cur else best) init
-      f m ≤ f init ∧ ∀ x ∈ l, f m ≤ f x
+      f (l.foldl (fun best cur => if f cur < f best then cur else best) init) ≤ f init ∧
+        ∀ x ∈ l, f (l.foldl (fun best cur => if f cur < f best then cur else best) init) ≤ f x
   | [], init => ⟨le_rfl, by simp⟩
   | a :: t, init => by
       dsimp only [List.foldl]
@@ -217,7 +220,8 @@ theorem bestGridCut_optimal (a b c : ℚ) {n : ℕ} (g : GridCut n) :
       rw [hlist] at hmem
       have hmin := foldl_min_le (fun p : ℕ × ℕ × ℕ => gridCutAreaQ a b c p.1 p.2.1 p.2.2) tl hd
       rcases List.mem_cons.mp hmem with heq | htl
-      · rw [← heq]; exact hmin.1
-      · exact hmin.2 _ htl
+      · subst heq
+        exact hmin.1
+      · exact hmin.2 (g.k1, g.k2, g.k3) htl
 
 end ButterCuts
