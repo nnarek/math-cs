@@ -1640,19 +1640,21 @@ def render_decision_tree_image(
     """Render a standalone PNG of only the decision tree, styled identically to the video."""
     _, blocks, _, total, L, pref_w = load_strategy(strategy_path)
     d_show = min(depth, L)
+    has_cont = (L > d_show)
     tree = build_block_tree(blocks[0], blocks[0], d_show, pref_w, total, L)
     fonts = FontPack()
+    teal_c = (92, 208, 179)  # #5CD0B3 renewal end-of-block node
 
     W, H, S = width, height, 4  # 4x supersampled vector pass for razor-sharp PNG curves
-    tree_x0 = 100.0
-    tree_x1 = W - 200.0
+    tree_x0 = 86.0 if has_cont else 100.0
+    tree_x1 = (W - 436.0) if has_cont else (W - 200.0)
     tree_top = 128.0
     tree_bot = H - 46.0
     tree_mid_y = 0.5 * (tree_top + tree_bot)
     tree_h = tree_bot - tree_top
 
     t_left = -0.14
-    t_span = d_show + 0.30
+    t_span = d_show + (0.24 if has_cont else 0.30)
     cam_y = tree.y_full_center
     y_span = tree.y_full_span
     px_per_t = (tree_x1 - tree_x0) / t_span
@@ -1664,17 +1666,26 @@ def render_decision_tree_image(
     def ty(y_world: float) -> float:
         return tree_mid_y - (y_world - cam_y) * px_per_y
 
+    x_sh = tx(d_show) + 26.0
+    x_fan0 = x_sh + 122.0
+    x_end = W - 118.0
+    y_end = tree_mid_y
+    r_end = 21.0
+
     ss_im = Image.new("RGB", (W * S, H * S), BLACK)
     sd = ImageDraw.Draw(ss_im)
 
     # Subtle vertical dotted column hairlines
     col_grid = scale_rgb(GRAY_DIM, 0.72)
-    for td in range(0, d_show + 1):
-        gx = tx(td) * S
+    grid_xs = [tx(td) for td in range(0, d_show + 1)]
+    if has_cont:
+        grid_xs.append(x_end)
+    for gx_px in grid_xs:
+        gx = gx_px * S
         yy = int(tree_top * S)
-        y_end = int(tree_bot * S)
-        while yy < y_end:
-            sd.line([(gx, yy), (gx, min(yy + 5 * S, y_end))], fill=col_grid, width=max(1, S // 2))
+        y_end_g = int(tree_bot * S)
+        while yy < y_end_g:
+            sd.line([(gx, yy), (gx, min(yy + 5 * S, y_end_g))], fill=col_grid, width=max(1, S // 2))
             yy += 13 * S
 
     # Edges (same Bezier geometry, colors, and dashed forced style as video)
@@ -1693,6 +1704,39 @@ def render_decision_tree_image(
         else:
             sd.line(pts, fill=col, width=lw, joint="curve")
 
+    # Continuation dotted Bezier fan from t = d_show leaves into t = L end-of-block node
+    if has_cont:
+        fan_col = scale_rgb(GRAY_MID, 0.56)
+        dot_step = 7.2 * S
+        dot_r = 1.05 * S
+        for nd in tree.nodes.values():
+            if nd.depth == d_show:
+                pts_f = bezier_sample(
+                    x_fan0 * S, ty(nd.y) * S,
+                    (x_end - r_end - 3.0) * S, y_end * S,
+                    n=80, tension=0.44,
+                )
+                cum_s = [0.0]
+                for i_p in range(1, len(pts_f)):
+                    cum_s.append(cum_s[-1] + math.hypot(pts_f[i_p][0] - pts_f[i_p - 1][0],
+                                                        pts_f[i_p][1] - pts_f[i_p - 1][1]))
+                total_s = cum_s[-1]
+                n_dots = max(2, int(total_s / dot_step))
+                idx = 0
+                for j_d in range(n_dots + 1):
+                    target = j_d * (total_s / n_dots)
+                    while idx + 1 < len(cum_s) - 1 and cum_s[idx + 1] < target:
+                        idx += 1
+                    seg_len = cum_s[idx + 1] - cum_s[idx]
+                    u_s = (target - cum_s[idx]) / seg_len if seg_len > 1e-6 else 0.0
+                    dx = pts_f[idx][0] + (pts_f[idx + 1][0] - pts_f[idx][0]) * u_s
+                    dy = pts_f[idx][1] + (pts_f[idx + 1][1] - pts_f[idx][1]) * u_s
+                    sd.ellipse([dx - dot_r, dy - dot_r, dx + dot_r, dy + dot_r], fill=fan_col)
+        sd.ellipse(
+            [(x_end - r_end) * S, (y_end - r_end) * S, (x_end + r_end) * S, (y_end + r_end) * S],
+            fill=BLACK, outline=teal_c, width=max(2, int(round(2.4 * S))),
+        )
+
     # Node circles (pure black fill, crisp flat ring)
     for nd in tree.nodes.values():
         nx, ny = tx(nd.depth) * S, ty(nd.y) * S
@@ -1704,10 +1748,12 @@ def render_decision_tree_image(
     im = ss_im.resize((W, H), Image.Resampling.LANCZOS)
     dr = ImageDraw.Draw(im)
 
-    # Column headers (t = 0 .. t = 6)
+    # Column headers (t = 0 .. t = 6, plus t = L continuation column)
     f_col = fonts.get("serif_i", 21)
     for td in range(0, d_show + 1):
         dr.text((tx(td), tree_top - 22), f"t = {td}", font=f_col, fill=GRAY_LIGHT, anchor="mm")
+    if has_cont:
+        dr.text((x_end, tree_top - 22), f"t = {L}", font=f_col, fill=GRAY_LIGHT, anchor="mm")
 
     # Edge conditional probability labels
     f_edge_b = fonts.get("serif_b", 15)
@@ -1762,8 +1808,7 @@ def render_decision_tree_image(
         tcol = WHITE if bright else scale_rgb(GRAY_LIGHT, 0.92)
         dr.text((tx(nd.depth), ty(nd.y)), pstr, font=f_nd if bright else f_nd_s, fill=tcol, anchor="mm")
 
-    # Right-side t = 6 leaf path & probability shares (exact match to static video view)
-    x_sh = tx(d_show) + 30
+    # Right-side t = d_show leaf path & probability shares (exact match to static video view)
     f_mono = fonts.get("mono", 12)
     for k, nd in tree.nodes.items():
         if nd.depth == d_show:
@@ -1771,22 +1816,75 @@ def render_decision_tree_image(
             dr.text((x_sh, ty(nd.y)), f"{fb}  ({100.0 * nd.marg_p:4.1f}%)",
                     font=f_mono, fill=scale_rgb(GRAY_LIGHT, 0.85), anchor="lm")
 
+    # Continuation annotations over the fan and on/below the t = L end node
+    if has_cont:
+        x_mid_fan = 0.5 * (x_fan0 + (x_end - r_end)) - 2.0
+        f_fan_top = fonts.get("serif", 14)
+        f_fan_sub = fonts.get("serif", 12)
+        top_txt = f"{len(blocks):,} walks"
+
+        # Build "(c_d -> c_{d+1} -> c_{d+2} -> ...)" using crisp vector arrows (no missing glyphs)
+        c_depths = [d for d in (d_show, d_show + 1, d_show + 2) if d <= L]
+        tokens = [str(sum(1 for k in pref_w if len(k) == d)) for d in c_depths]
+        arr_w = 13.0
+        gap_a = 3.0
+        parts_sub = ["(" + tokens[0]] + tokens[1:] + ["···)"]
+        tok_ws = [dr.textbbox((0, 0), t, font=f_fan_sub)[2] - dr.textbbox((0, 0), t, font=f_fan_sub)[0]
+                  for t in parts_sub]
+        sub_total_w = sum(tok_ws) + (len(parts_sub) - 1) * (arr_w + 2.0 * gap_a)
+
+        top_bb = dr.textbbox((x_mid_fan, y_end - 9), top_txt, font=f_fan_top, anchor="mm")
+        pad_x, pad_y = 6.0, 5.0
+        bx0 = min(top_bb[0], x_mid_fan - 0.5 * sub_total_w) - pad_x
+        bx1 = max(top_bb[2], x_mid_fan + 0.5 * sub_total_w) + pad_x
+        dr.rectangle([bx0, y_end - 22 - pad_y, bx1, y_end + 17 + pad_y], fill=BLACK)
+
+        dr.text((x_mid_fan, y_end - 10), top_txt, font=f_fan_top,
+                fill=scale_rgb(GRAY_LIGHT, 0.94), anchor="mm")
+        cx_sub = x_mid_fan - 0.5 * sub_total_w
+        cy_sub = y_end + 10.0
+        sub_col = scale_rgb(GRAY_LIGHT, 0.84)
+        for i_t, (tok, tw) in enumerate(zip(parts_sub, tok_ws)):
+            dr.text((cx_sub, cy_sub), tok, font=f_fan_sub, fill=sub_col, anchor="lm")
+            cx_sub += tw
+            if i_t < len(parts_sub) - 1:
+                draw_arrow_icon(dr, cx_sub + gap_a + 0.5 * arr_w, cy_sub + 0.5, +1,
+                                sub_col, length=arr_w - 2.0, head=3.6, width=1)
+                cx_sub += arr_w + 2.0 * gap_a
+
+        end_positions = {b.count("+") - b.count("-") for b in blocks}
+        f_counts = {b.count("+") for b in blocks}
+        if len(end_positions) == 1:
+            ep = next(iter(end_positions))
+            ep_str = "0" if ep == 0 else (f"+{ep}" if ep > 0 else f"−{abs(ep)}")
+            dr.text((x_end, y_end), ep_str, font=fonts.get("serif_b", 16), fill=teal_c, anchor="mm")
+        else:
+            dr.text((x_end, y_end), "···", font=fonts.get("serif_b", 16), fill=teal_c, anchor="mm")
+        if len(f_counts) == 1:
+            fc = next(iter(f_counts))
+            bc = L - fc
+            f_end_sub = fonts.get("serif", 13)
+            end_col = scale_rgb(teal_c, 0.92)
+            dr.text((x_end, y_end + r_end + 15), "every walk", font=f_end_sub, fill=end_col, anchor="mm")
+            dr.text((x_end, y_end + r_end + 32), f"{fc} F, {bc} B", font=f_end_sub, fill=end_col, anchor="mm")
+
     # Minimal unboxed header & inline legend (exact match to video)
     ly_leg = 54
-    dr.text((120, ly_leg), "Decision Tree", font=fonts.get("serif_b", 22),
+    lx_title = 96 if has_cont else 120
+    dr.text((lx_title, ly_leg), "Decision Tree", font=fonts.get("serif_b", 22),
             fill=scale_rgb(WHITE, 0.94), anchor="lm")
-    dr.text((266, ly_leg + 1), "(circle = steps from own start)",
+    dr.text((lx_title + 146, ly_leg + 1), "(circle = steps from own start)",
             font=fonts.get("serif_i", 16), fill=scale_rgb(GRAY_MID, 0.90), anchor="lm")
 
-    lx_f = 1320
+    lx_f = 1344 if has_cont else 1320
     dr.line([(lx_f, ly_leg), (lx_f + 32, ly_leg)], fill=BLUE_C, width=3)
     dr.text((lx_f + 42, ly_leg), "F  (forward, +1)", font=fonts.get("serif", 17),
             fill=BLUE_C, anchor="lm")
-    lx_b = 1508
+    lx_b = lx_f + 188
     dr.line([(lx_b, ly_leg), (lx_b + 32, ly_leg)], fill=GOLD_C, width=3)
     dr.text((lx_b + 42, ly_leg), "B  (back, −1)", font=fonts.get("serif", 17),
             fill=GOLD_C, anchor="lm")
-    lx_d = 1676
+    lx_d = lx_b + 168
     for d_off in (0, 12, 24):
         dr.line([(lx_d + d_off, ly_leg), (lx_d + d_off + 7, ly_leg)],
                 fill=scale_rgb(GRAY_LIGHT, 0.90), width=2)

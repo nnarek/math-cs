@@ -87,7 +87,7 @@ lake build MathCS.SymmetricRendezvous
 
 ## 3Blue1Brown-Style Visualizations
 
-![Decision tree for the first 6 steps](decision_tree.png)
+![Decision tree (first 6 steps continuing to 5,500 walks at t = 27)](decision_tree.png)
 
 `Scripts/render_rendezvous_video.py` generates both the standalone decision tree image (`decision_tree.png`) and **real, unscripted video simulations** of the exact formally verified optimal `L = 27` strategy (`Certificates/strategy_L27_425275.txt` — 5,500 blocks, exact integer weights, deterministic `random.Random(seed)`). Each video frame shows only the **1D axis** with the two players (`A` and `B`) walking above the **exact conditional decision tree**, tracking where each player is in the tree step by step:
 
@@ -143,7 +143,7 @@ MathCS/SymmetricRendezvous/
 ├── Certificates/             # cert_m8_f64_40k.bin (3.1 MB), strategy_L27_425275.txt (231 KB)
 ├── Scripts/                  # C++ solvers, __int128 verifiers, emit_lean_certs.py, render_rendezvous_video.py, .docx
 ├── Videos/                   # Locally generated MP4 animations (gitignored via **/*.mp4)
-├── decision_tree.png         # Standalone 6-step decision tree (generated via --tree-image)
+├── decision_tree.png         # Standalone decision tree (t = 0..6 continuing to 5,500 walks at t = 27; --tree-image)
 ├── Proofs.md                 # Companion mathematical notes
 └── README.md                 # This file
 ```
