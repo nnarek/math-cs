@@ -106,18 +106,16 @@ lemma measurable_eval (t : NNReal) : Measurable (fun s : PureStrategy => s.pos t
 lemma abs_sub_le (s : PureStrategy) (t u : NNReal) :
     |s.pos t - s.pos u| ≤ |(t : ℝ) - (u : ℝ)| := by
   have h := s.lipschitz.dist_le_mul t u
-  simpa only [NNReal.coe_one, one_mul, Real.dist_eq, Subtype.dist_eq] using h
+  simpa only [NNReal.coe_one, one_mul, Real.dist_eq, NNReal.dist_eq] using h
 
 /-- Spatial reflection (`s ↦ -s`) of a pure strategy. -/
 def flip (s : PureStrategy) : PureStrategy where
   pos t := -s.pos t
   pos_zero := by simp [s.pos_zero]
   lipschitz := LipschitzWith.mk_one fun t u => by
-    have h := s.abs_sub_le t u
-    rw [Real.dist_eq, Subtype.dist_eq, Real.dist_eq]
+    have h := s.lipschitz.dist_le_mul t u
     have hneg : -s.pos t - -s.pos u = -(s.pos t - s.pos u) := by ring
-    rw [hneg, abs_neg]
-    exact h
+    simpa only [NNReal.coe_one, one_mul, Real.dist_eq, hneg, abs_neg] using h
 
 @[simp] lemma flip_pos (s : PureStrategy) (t : NNReal) : s.flip.pos t = -s.pos t := rfl
 
@@ -215,7 +213,7 @@ theorem orientedMeetingTime_same_self (s : PureStrategy) :
     rintro ⟨r, _, h⟩; linarith
   rw [hEmpty, sInf_empty]
 
-private def gridPt (r : NNReal) (k : ℕ) (j : Fin (k + 2)) : NNReal :=
+private noncomputable def gridPt (r : NNReal) (k : ℕ) (j : Fin (k + 2)) : NNReal :=
   ⟨((r : ℝ) * (j.val : ℝ)) / ((k : ℝ) + 1), by positivity⟩
 
 private lemma gridPt_le (r : NNReal) (k : ℕ) (j : Fin (k + 2)) : gridPt r k j ≤ r := by
@@ -235,7 +233,7 @@ private lemma exists_gridPt_dist_le (r t : NNReal) (ht : t ≤ r) (k : ℕ) :
   by_cases hr0 : (r : ℝ) = 0
   · refine ⟨⟨0, Nat.zero_lt_succ _⟩, ?_⟩
     have ht0 : (t : ℝ) = 0 := le_antisymm (by have : (t : ℝ) ≤ (r : ℝ) := ht; linarith) t.coe_nonneg
-    simp [gridPt, hr0, ht0]
+    simp [gridPt, hr0, ht0] <;> rfl
   · have hrpos : (0 : ℝ) < (r : ℝ) := lt_of_le_of_ne r.coe_nonneg (Ne.symm hr0)
     let u : ℝ := ((t : ℝ) * ((k : ℝ) + 1)) / (r : ℝ)
     have hu0 : 0 ≤ u := by positivity
@@ -278,7 +276,9 @@ private lemma orientedMeetingTime_le_coe_iff {δ₁ δ₂ : ℝ} (hδ₁ : |δ�
     rcases sInf_lt_iff.mp hlt with ⟨_, ⟨t, rfl, hmeet⟩, htr_lt⟩
     have ht_lt : (t : ℝ) < (r : ℝ) + 1 / ((k : ℝ) + 1) := by
       have h1 : t < r + ε := ENNReal.coe_lt_coe.mp htr_lt
-      simpa only [NNReal.coe_add, ε] using NNReal.coe_lt_coe.mpr h1
+      have h2 : (t : ℝ) < ((r + ε : NNReal) : ℝ) := NNReal.coe_lt_coe.mpr h1
+      have hε : (ε : ℝ) = 1 / ((k : ℝ) + 1) := rfl
+      simpa only [NNReal.coe_add, hε] using h2
     let t' : NNReal := min t r
     rcases exists_gridPt_dist_le r t' (min_le_right t r) k with ⟨j, hj⟩
     have htt' : |(t : ℝ) - (t' : ℝ)| ≤ 1 / ((k : ℝ) + 1) := by
@@ -321,7 +321,12 @@ private lemma orientedMeetingTime_le_coe_iff {δ₁ δ₂ : ℝ} (hδ₁ : |δ�
         _ = |δ₁ * (s₁.pos t - s₁.pos (gridPt r k j))| +
               |δ₂ * (s₂.pos t - s₂.pos (gridPt r k j))| := by rw [abs_neg]
         _ ≤ |(t : ℝ) - (gridPt r k j : ℝ)| + |(t : ℝ) - (gridPt r k j : ℝ)| := add_le_add h1 h2
-        _ ≤ 2 * ((r : ℝ) + 1) / ((k : ℝ) + 1) := by linarith
+        _ ≤ 2 * ((r : ℝ) + 1) / ((k : ℝ) + 1) := by
+          calc
+            |(t : ℝ) - (gridPt r k j : ℝ)| + |(t : ℝ) - (gridPt r k j : ℝ)|
+                ≤ ((r : ℝ) + 1) / ((k : ℝ) + 1) + ((r : ℝ) + 1) / ((k : ℝ) + 1) :=
+                  add_le_add ht_grid ht_grid
+            _ = 2 * ((r : ℝ) + 1) / ((k : ℝ) + 1) := by ring
     refine ⟨j, ?_⟩
     rw [abs_neg] at hgap
     linarith [(abs_le.mp hgap).1]
@@ -481,6 +486,12 @@ theorem dirExpectedTime_symmetrize (x : MixedStrategy) :
   have hm_mm := measurable_orientedMeetingTime (δ₁ := -1) (δ₂ := -1) (by norm_num) (by norm_num)
   have hm_pm := measurable_orientedMeetingTime (δ₁ := 1) (δ₂ := -1) (by norm_num) (by norm_num)
   have hm_mp := measurable_orientedMeetingTime (δ₁ := -1) (δ₂ := 1) (by norm_num) (by norm_num)
+  have hmSum_pp : Measurable (fun p : PureStrategy × PureStrategy =>
+      orientedMeetingTime 1 1 p.1 p.2 + orientedMeetingTime (-1) (-1) p.1 p.2) := by
+    fun_prop
+  have hmSum_pm : Measurable (fun p : PureStrategy × PureStrategy =>
+      orientedMeetingTime 1 (-1) p.1 p.2 + orientedMeetingTime (-1) 1 p.1 p.2) := by
+    fun_prop
   let I₁ : ℝ≥0∞ := ∫⁻ p, (orientedMeetingTime 1 1 p.1 p.2 +
       orientedMeetingTime (-1) (-1) p.1 p.2) ∂(μ.prod μ)
   let I₂ : ℝ≥0∞ := ∫⁻ p, (orientedMeetingTime 1 (-1) p.1 p.2 +
@@ -490,7 +501,8 @@ theorem dirExpectedTime_symmetrize (x : MixedStrategy) :
         fun p => (orientedMeetingTime 1 1 p.1 p.2 +
           orientedMeetingTime (-1) (-1) p.1 p.2) * c := by
       ext p; simp [dirMeetingTime, orientedMeetingTime_swap_same, div_eq_mul_inv, c]
-    rw [hpt, lintegral_mul_const c (hm_pp.add hm_mm)]
+    rw [hpt]
+    simpa only [I₁, Pi.add_apply] using (lintegral_mul_const c hmSum_pp)
   have hT_νν : ∫⁻ p, dirMeetingTime p.1 p.2 ∂(ν.prod ν) = I₁ * c := by
     have hprod_νν : ν.prod ν = (μ.prod μ).map (Prod.map PureStrategy.flip PureStrategy.flip) :=
       Measure.map_prod_map μ μ hfl hfl
@@ -507,7 +519,8 @@ theorem dirExpectedTime_symmetrize (x : MixedStrategy) :
         · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
         · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
       rw [hsw, add_comm]
-    rw [hpt, lintegral_mul_const c (hm_pp.add hm_mm)]
+    rw [hpt]
+    simpa only [I₁, Pi.add_apply] using (lintegral_mul_const c hmSum_pp)
   have hT_μν : ∫⁻ p, dirMeetingTime p.1 p.2 ∂(μ.prod ν) = I₂ * c := by
     have hprod_μν : μ.prod ν = (μ.prod μ).map (Prod.map id PureStrategy.flip) := by
       calc μ.prod ν = (μ.map id).prod (μ.map PureStrategy.flip) := by rw [Measure.map_id]
@@ -526,7 +539,8 @@ theorem dirExpectedTime_symmetrize (x : MixedStrategy) :
         · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
         · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
       rw [hsw]
-    rw [hpt, lintegral_mul_const c (hm_pm.add hm_mp)]
+    rw [hpt]
+    simpa only [I₂, Pi.add_apply] using (lintegral_mul_const c hmSum_pm)
   have hT_νμ : ∫⁻ p, dirMeetingTime p.1 p.2 ∂(ν.prod μ) = I₂ * c := by
     have hprod_νμ : ν.prod μ = (μ.prod μ).map (Prod.map PureStrategy.flip id) := by
       calc ν.prod μ = (μ.map PureStrategy.flip).prod (μ.map id) := by rw [Measure.map_id]
@@ -545,7 +559,8 @@ theorem dirExpectedTime_symmetrize (x : MixedStrategy) :
         · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
         · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
       rw [hsw, add_comm]
-    rw [hpt, lintegral_mul_const c (hm_pm.add hm_mp)]
+    rw [hpt]
+    simpa only [I₂, Pi.add_apply] using (lintegral_mul_const c hmSum_pm)
   unfold dirExpectedTime MixedStrategy.symmetrize
   dsimp only
   change ∫⁻ p, dirMeetingTime p.1 p.2 ∂((c • μ + c • ν).prod (c • μ + c • ν)) = _
@@ -567,8 +582,13 @@ theorem dirExpectedTime_symmetrize (x : MixedStrategy) :
         (orientedMeetingTime 1 (-1) p.1 p.2 + orientedMeetingTime (-1) 1 p.1 p.2)) *
         (4 : ℝ≥0∞)⁻¹ := by
     ext p; simp only [symmMeetingTime, div_eq_mul_inv, add_assoc]
-  rw [hsym, lintegral_mul_const _ ((hm_pp.add hm_mm).add (hm_pm.add hm_mp)),
-    lintegral_add_left (hm_pp.add hm_mm)]
+  rw [hsym]
+  have hmAll : Measurable (fun p : PureStrategy × PureStrategy =>
+      (orientedMeetingTime 1 1 p.1 p.2 + orientedMeetingTime (-1) (-1) p.1 p.2) +
+        (orientedMeetingTime 1 (-1) p.1 p.2 + orientedMeetingTime (-1) 1 p.1 p.2)) := by
+    fun_prop
+  rw [lintegral_mul_const _ hmAll]
+  rw [lintegral_add_left hmSum_pp]
 
 /-- Fundamental ordering: knowing the common orientation can only help (`R_U ≤ R^s`). -/
 theorem directedRendezvousValue_le_symmetricRendezvousValue :
@@ -786,7 +806,8 @@ private lemma pathPosNN_abs_sub_le_of_le (p : Path) {t₁ t₂ : NNReal} (hle : 
             |pathPosNN p t₂ - (disp p k₂ : ℝ)| := abs_add_le _ _
       _ ≤ (|(disp p (k₁ + 1) : ℝ) - pathPosNN p t₁| +
             |(disp p k₂ : ℝ) - (disp p (k₁ + 1) : ℝ)|) +
-            |pathPosNN p t₂ - (disp p k₂ : ℝ)| := add_le_add_right (abs_add_le _ _) _
+            |pathPosNN p t₂ - (disp p k₂ : ℝ)| :=
+              add_le_add (abs_add_le _ _) (le_refl _)
       _ ≤ ((k₁ : ℝ) + 1 - (t₁ : ℝ) + ((k₂ : ℝ) - ((k₁ : ℝ) + 1))) + ((t₂ : ℝ) - (k₂ : ℝ)) := by
             linarith
       _ = (t₂ : ℝ) - (t₁ : ℝ) := by ring
@@ -797,12 +818,14 @@ noncomputable def pathToPure (p : Path) : PureStrategy where
   pos := pathPosNN p
   pos_zero := by simp [pathPosNN, disp]
   lipschitz := LipschitzWith.mk_one fun t₁ t₂ => by
-    rw [Real.dist_eq, Subtype.dist_eq, Real.dist_eq]
+    rw [Real.dist_eq, NNReal.dist_eq]
     rcases le_total t₁ t₂ with h | h
-    · rw [abs_sub_comm (pathPosNN p t₁), abs_sub_comm (t₁ : ℝ),
-        abs_of_nonneg (sub_nonneg.mpr h)]
+    · have hR : (t₁ : ℝ) ≤ (t₂ : ℝ) := h
+      rw [abs_sub_comm (pathPosNN p t₁), abs_sub_comm (t₁ : ℝ),
+        abs_of_nonneg (sub_nonneg.mpr hR)]
       exact pathPosNN_abs_sub_le_of_le p h
-    · rw [abs_of_nonneg (sub_nonneg.mpr h)]
+    · have hR : (t₂ : ℝ) ≤ (t₁ : ℝ) := h
+      rw [abs_of_nonneg (sub_nonneg.mpr hR)]
       exact pathPosNN_abs_sub_le_of_le p h
 
 private lemma sep_step_abs_le_two (o : Orient) (p₁ p₂ : Path) (k : ℕ) :
@@ -858,7 +881,7 @@ private lemma meetsAt_floor_of_pathToPure_eq (o : Orient) (p₁ p₂ : Path) (r 
         have : (1 : ℤ) ≤ a := by omega
         have hc : ((1 : ℤ) : ℝ) ≤ (a : ℝ) := Int.cast_le.mpr this
         simpa using hc
-      have hbR : (0 : ℝ) ≤ (b : ℝ) := Int.cast_nonneg.mpr hb_ge
+      have hbR : (0 : ℝ) ≤ (b : ℝ) := by exact_mod_cast hb_ge
       nlinarith
   change sep o p₁ p₂ k = 0
   rw [ha, ha0]
