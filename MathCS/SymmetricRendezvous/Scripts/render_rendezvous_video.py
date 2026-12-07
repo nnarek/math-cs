@@ -1,36 +1,30 @@
 #!/usr/bin/env python3
 """
-3Blue1Brown-style animated video generator for Alpern's Symmetric Rendezvous on the Line.
+Minimalist 3Blue1Brown-style video generator for Alpern's Symmetric Rendezvous on the Line.
 
-Simulates two indistinguishable players starting at distance 2 (x_A(0) = -1, x_B(0) = +1)
-running the formally verified optimal L = 27 Markovian renewal strategy
-(`Certificates/strategy_L27_425275.txt`, 5,500 blocks, E[T] = 4.252753603048).
+Shows only two clean elements on a pure flat black (#000000) canvas:
+  1. Top:    The 1D real line (axis) with two players (A and B) walking from distance d = 2.
+  2. Bottom: One player's exact conditional decision tree (from `strategy_L27_425275.txt`),
+             with live markers showing exactly where A and B are in the tree at each step.
 
-Features:
-  - 1920x1080 HD output at 30 fps (configurable) with authentic 3Blue1Brown palette,
-    STIX / Computer Modern LaTeX typography, analytical SDF neon-glow worldlines,
-    and smooth Hermite easing.
-  - Pixel-aligned 1D real line (top) linked directly to 2D space-time worldlines (bottom-left)
-    with translucent distance ribbon (purple lockstep d=2, coral red wrong-way break d=4).
-  - Live 27-step strategy DNA ribbon showing independent coin-flip orientations and
-    exact matching/diverging moves as they unfold.
-  - Exact meeting-time distribution P(T = t) (computed over all 5,500^2 * 4 = 121M weighted pairs)
-    with live survival probability P(T >= t) tracker.
-  - Optional soft, warm synthesized audio cues (felt-marimba ticks & harmonic rendezvous chime).
+For short runs (T <= 6), the complete exact t = 0..6 tree (all 9 branches, covering 81.2%
+of all games) is shown statically. For longer runs (T > 6), the tree seamlessly extends
+along both players' exact visited branches with all real sibling probabilities, and a
+smooth camera glides horizontally to follow them through forced corridors, splits, and meeting.
 
-Usage examples:
-  # Generate both default videos (typical seed=42, unlucky seed=37799):
+Usage:
+  # Render both reference videos (typical seed=42 T=4, unlucky seed=1103925 T=21):
   python3 render_rendezvous_video.py --both
 
-  # Custom single seed:
-  python3 render_rendezvous_video.py --seed 42 --output typical.mp4
-  python3 render_rendezvous_video.py --seed 37799 --output unlucky.mp4 --hist-scale log
+  # Render a single video:
+  python3 render_rendezvous_video.py --seed 42 -o rendezvous_typical_seed42_t4.mp4
+  python3 render_rendezvous_video.py --seed 1103925 -o rendezvous_unlucky_seed1103925_t21.mp4
 
-  # Find a random seed with meeting time in [20, 25]:
-  python3 render_rendezvous_video.py --find-range 20 25
+  # Render the standalone decision tree picture (same style as in the video):
+  python3 render_rendezvous_video.py --tree-image
 
-  # Export keyframe PNG previews only (fast layout check):
-  python3 render_rendezvous_video.py --seed 37799 --preview-dir /tmp/prev_long
+  # Scan for unlucky seeds in a chosen step range:
+  python3 render_rendezvous_video.py --find-range 20 25 --max-scan 50000
 
 Dependencies:
   pip install numpy pillow matplotlib imageio-ffmpeg
@@ -40,103 +34,49 @@ from __future__ import annotations
 
 import argparse
 import bisect
-import io
 import math
 import os
 import random
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 import wave
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
 import matplotlib
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 # ---------------------------------------------------------------------------
-# Paths & exact L=27 distribution constants (all 5,500^2 * 4 weighted pairs)
+# Paths & Flat Manim / 3Blue1Brown Palette (Pure #000000 Black)
 # ---------------------------------------------------------------------------
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 SR_DIR = os.path.dirname(SCRIPT_DIR)
 DEFAULT_STRATEGY = os.path.join(SR_DIR, "Certificates", "strategy_L27_425275.txt")
 DEFAULT_VIDEO_DIR = os.path.join(SR_DIR, "Videos")
+DEFAULT_TREE_IMAGE = os.path.join(SR_DIR, "decision_tree.png")
 
-DEFAULT_EXACT_D_L27 = 1_000_000_000_006
-DEFAULT_EXACT_K_L27 = 5500
-DEFAULT_EXACT_PMF_L27 = [
-    0.2500000000,  # t = 1  (exact 1/4 from (+,-))
-    0.0896090037,  # t = 2
-    0.1381841474,  # t = 3
-    0.0942616811,  # t = 4
-    0.1275275165,  # t = 5
-    0.1125681703,  # t = 6
-    0.0642412063,  # t = 7
-    0.0383619731,  # t = 8
-    0.0262199406,  # t = 9
-    0.0176508368,  # t = 10
-    0.0127805318,  # t = 11
-    0.0083283851,  # t = 12
-    0.0061971772,  # t = 13
-    0.0044172211,  # t = 14
-    0.0030563609,  # t = 15
-    0.0020512312,  # t = 16
-    0.0013819207,  # t = 17
-    0.0009563011,  # t = 18
-    0.0006666217,  # t = 19
-    0.0004511857,  # t = 20
-    0.0003219148,  # t = 21
-    0.0002228398,  # t = 22
-    0.0001546450,  # t = 23
-    0.0001111451,  # t = 24
-    0.0000758435,  # t = 25
-    0.0000525828,  # t = 26
-    0.0000000000,  # t = 27
-]
-DEFAULT_EXACT_Q_L27 = 0.0001496169
-DEFAULT_EXACT_MEAN_L27 = 4.252753603048
+BLACK = (0, 0, 0)
+WHITE = (240, 242, 245)         # #F0F2F5
+GRAY_LIGHT = (176, 186, 201)    # #B0BAC9
+GRAY_MID = (122, 134, 152)      # #7A8698
+GRAY_DIM = (42, 48, 58)         # #2A303A
+GRAY_RULE = (34, 39, 48)        # #222730
+
+BLUE_C = (88, 196, 221)         # #58C4DD  Forward (F, +1) & Player A
+GOLD_C = (240, 172, 95)         # #F0AC5F  Back (B, -1)
+YELLOW_D = (244, 211, 94)       # #F4D35E  Player B & highlight
+GREEN_C = (131, 193, 103)       # #83C167  Meet!
+RED_C = (252, 98, 85)           # #FC6255  Wrong-way split (d = 4)
+PURPLE_C = (154, 114, 172)      # #9A72AC  Mirror lockstep (d = 2)
 
 # ---------------------------------------------------------------------------
-# 3Blue1Brown / Manim Color Palette
-# ---------------------------------------------------------------------------
-
-BG_CENTER = np.array([18.0, 23.0, 36.0], dtype=np.float32)   # #121724
-BG_EDGE = np.array([7.0, 9.0, 15.0], dtype=np.float32)       # #07090F
-CARD_BG = (15, 20, 32, 232)
-CARD_BG_INNER = (20, 27, 43, 235)
-CARD_BORDER = (52, 68, 98, 220)
-GRID_COLOR = (34, 44, 66)
-AXIS_COLOR = (130, 148, 178)
-
-# Players
-ALICE_RGB = (88, 196, 221)       # Manim BLUE_C #58C4DD
-ALICE_CORE = (210, 246, 255)
-ALICE_DARK = (32, 92, 118)
-
-BOB_RGB = (242, 178, 94)         # Manim GOLD_C #F2B25E
-BOB_CORE = (255, 241, 208)
-BOB_DARK = (135, 88, 34)
-
-# Accents
-MEET_TEAL = (92, 208, 179)       # Manim TEAL_C #5CD0B3
-MEET_GOLD = (255, 234, 128)      # Manim YELLOW_B #FFEA80
-MEET_GREEN = (131, 193, 103)     # Manim GREEN_C #83C167
-WARN_RED = (252, 98, 85)         # Manim RED_C #FC6255
-LOCK_PURPLE = (154, 114, 172)    # Manim PURPLE_C #9A72AC
-YELLOW_C = (247, 211, 84)        # Manim YELLOW_C #F7D354
-
-TEXT_MAIN = (238, 242, 248)
-TEXT_SUB = (158, 174, 200)
-TEXT_DIM = (102, 118, 145)
-
-# ---------------------------------------------------------------------------
-# Easing / Rate Functions (Manim-inspired)
+# Smooth Rate Functions (Manim-style)
 # ---------------------------------------------------------------------------
 
 def clamp(x: float, lo: float = 0.0, hi: float = 1.0) -> float:
@@ -144,7 +84,6 @@ def clamp(x: float, lo: float = 0.0, hi: float = 1.0) -> float:
 
 
 def smooth(t: float) -> float:
-    """Classic Manim sigmoid-like C2 quintic smoothstep."""
     t = clamp(t)
     return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 
@@ -154,20 +93,28 @@ def ease_out_cubic(t: float) -> float:
     return 1.0 - (1.0 - t) ** 3
 
 
-def ease_out_back(t: float, s: float = 1.45) -> float:
-    t = clamp(t) - 1.0
-    return 1.0 + t * t * ((s + 1.0) * t + s)
-
-
-def ease_in_out_quad(t: float) -> float:
+def walk_ease(t: float) -> float:
+    """Gentle physical glide along both the number line and tree curves."""
     t = clamp(t)
-    return 2.0 * t * t if t < 0.5 else 1.0 - (-2.0 * t + 2.0) ** 2 / 2.0
+    return 0.35 * t + 0.65 * smooth(t)
 
 
-def walk_step_ease(t: float) -> float:
-    """Physical unit-speed glide with subtle rounded acceleration at endpoints."""
-    t = clamp(t)
-    return 0.45 * t + 0.55 * smooth(t)
+def lerp(a: float, b: float, u: float) -> float:
+    return a + (b - a) * u
+
+
+def mix_rgb(c1: Tuple[int, int, int], c2: Tuple[int, int, int], u: float) -> Tuple[int, int, int]:
+    u = clamp(u)
+    return (
+        int(round(c1[0] + (c2[0] - c1[0]) * u)),
+        int(round(c1[1] + (c2[1] - c1[1]) * u)),
+        int(round(c1[2] + (c2[2] - c1[2]) * u)),
+    )
+
+
+def scale_rgb(c: Tuple[int, int, int], f: float) -> Tuple[int, int, int]:
+    f = clamp(f)
+    return (int(round(c[0] * f)), int(round(c[1] * f)), int(round(c[2] * f)))
 
 
 # ---------------------------------------------------------------------------
@@ -177,41 +124,37 @@ def walk_step_ease(t: float) -> float:
 @dataclass
 class BlockDraw:
     block_num: int
-    dir_a: int      # +1 (Right) or -1 (Left)
+    dir_a: int
     dir_b: int
     idx_a: int
     idx_b: int
-    prob_a: float
-    prob_b: float
     word_a: str
     word_b: str
-    lcp: int        # longest common prefix of word_a and word_b
 
 
 @dataclass
 class RunResult:
     seed: int
     block_len: int
-    num_blocks_in_support: int
+    num_blocks: int
     total_weight: int
     meet_time: int
     meet_pos: int
-    path_a: List[int]
-    path_b: List[int]
-    dists: List[int]
+    path_a: List[int]           # world x_A(t), t = 0..T
+    path_b: List[int]           # world x_B(t), t = 0..T
+    dists: List[int]            # |x_B(t) - x_A(t)|
     draws: List[BlockDraw]
-    pmf: List[float]          # exact or MC P(T = t) for t = 1..L
-    q_unmet: float            # P(T > L)
-    expected_time: float      # E[T]
-    pmf_is_exact: bool
+    pref_w: Dict[str, int]      # exact integer prefix weights
 
 
-def load_strategy(path: str) -> Tuple[List[int], List[str], List[int], int, int]:
+def load_strategy(path: str) -> Tuple[List[int], List[str], List[int], int, int, Dict[str, int]]:
     weights: List[int] = []
     blocks: List[str] = []
     cum: List[int] = []
+    pref_w: Dict[str, int] = defaultdict(int)
     total = 0
     block_len = -1
+
     with open(path, "r", encoding="utf-8") as f:
         for raw in f:
             line = raw.strip()
@@ -225,8 +168,7 @@ def load_strategy(path: str) -> Tuple[List[int], List[str], List[int], int, int]
                 ip, frac = pstr.split(".", 1)
             else:
                 ip, frac = pstr, ""
-            frac = (frac + "0" * 12)[:12]
-            wi = int(ip) * 10**12 + int(frac)
+            wi = int(ip) * 10**12 + int((frac + "0" * 12)[:12])
             if wi <= 0:
                 continue
             if block_len < 0:
@@ -237,39 +179,17 @@ def load_strategy(path: str) -> Tuple[List[int], List[str], List[int], int, int]
             blocks.append(word)
             total += wi
             cum.append(total)
+            for k in range(1, block_len + 1):
+                pref_w[word[:k]] += wi
+
     if not blocks:
         raise ValueError(f"No blocks loaded from {path}")
-    return weights, blocks, cum, total, block_len
-
-
-def estimate_pmf_mc(
-    blocks: List[str], cum: List[int], total: int, L: int, samples: int = 80_000
-) -> Tuple[List[float], float, float]:
-    rng = random.Random(1234567)
-    counts = [0] * (L + 2)
-    for _ in range(samples):
-        da = 1 if rng.randrange(2) == 0 else -1
-        db = 1 if rng.randrange(2) == 0 else -1
-        wa = blocks[bisect.bisect_right(cum, rng.randrange(total))]
-        wb = blocks[bisect.bisect_right(cum, rng.randrange(total))]
-        xa, xb = -1, 1
-        met = 0
-        for st in range(L):
-            xa += da * (1 if wa[st] == "+" else -1)
-            xb += db * (1 if wb[st] == "+" else -1)
-            if xa == xb:
-                met = st + 1
-                break
-        counts[met if met else L + 1] += 1
-    pmf = [counts[t] / samples for t in range(1, L + 1)]
-    q = counts[L + 1] / samples
-    mean_cap = sum((t + 1) * pmf[t] for t in range(L))
-    mean = (mean_cap + L * q) / max(1.0 - q, 1e-12)
-    return pmf, q, mean
+    pref_w[""] = total
+    return weights, blocks, cum, total, block_len, pref_w
 
 
 def simulate_run(strategy_path: str, seed: int, max_blocks: int = 12) -> RunResult:
-    weights, blocks, cum, total, L = load_strategy(strategy_path)
+    weights, blocks, cum, total, L, pref_w = load_strategy(strategy_path)
     rng = random.Random(seed)
     xa, xb = -1, 1
     path_a = [xa]
@@ -283,18 +203,7 @@ def simulate_run(strategy_path: str, seed: int, max_blocks: int = 12) -> RunResu
         ia = bisect.bisect_right(cum, rng.randrange(total))
         ib = bisect.bisect_right(cum, rng.randrange(total))
         wa, wb = blocks[ia], blocks[ib]
-        lcp = 0
-        while lcp < L and wa[lcp] == wb[lcp]:
-            lcp += 1
-        draws.append(BlockDraw(
-            block_num=blk + 1,
-            dir_a=da, dir_b=db,
-            idx_a=ia, idx_b=ib,
-            prob_a=weights[ia] / total,
-            prob_b=weights[ib] / total,
-            word_a=wa, word_b=wb,
-            lcp=lcp,
-        ))
+        draws.append(BlockDraw(blk + 1, da, db, ia, ib, wa, wb))
         for st in range(L):
             xa += da * (1 if wa[st] == "+" else -1)
             xb += db * (1 if wb[st] == "+" else -1)
@@ -307,561 +216,467 @@ def simulate_run(strategy_path: str, seed: int, max_blocks: int = 12) -> RunResu
             break
 
     if met_time < 0:
-        raise RuntimeError(f"Seed {seed} did not meet within {max_blocks} blocks!")
-
-    dists = [abs(b - a) for a, b in zip(path_a, path_b)]
-
-    if L == 27 and len(blocks) == DEFAULT_EXACT_K_L27 and total == DEFAULT_EXACT_D_L27:
-        pmf = list(DEFAULT_EXACT_PMF_L27)
-        q_unmet = DEFAULT_EXACT_Q_L27
-        expected_time = DEFAULT_EXACT_MEAN_L27
-        exact = True
-    else:
-        pmf, q_unmet, expected_time = estimate_pmf_mc(blocks, cum, total, L)
-        exact = False
+        raise RuntimeError(f"Seed {seed} did not meet within {max_blocks} blocks")
 
     return RunResult(
         seed=seed,
         block_len=L,
-        num_blocks_in_support=len(blocks),
+        num_blocks=len(blocks),
         total_weight=total,
         meet_time=met_time,
         meet_pos=path_a[-1],
         path_a=path_a,
         path_b=path_b,
-        dists=dists,
+        dists=[abs(b - a) for a, b in zip(path_a, path_b)],
         draws=draws,
-        pmf=pmf,
-        q_unmet=q_unmet,
-        expected_time=expected_time,
-        pmf_is_exact=exact,
+        pref_w=pref_w,
     )
 
 
-def survival_prob(run: RunResult, t_int: int) -> float:
-    """Exact P(T >= t_int) under the i.i.d. renewal distribution."""
-    if t_int <= 1:
-        return 1.0
-    L = run.block_len
-    full_blocks = (t_int - 1) // L
-    rem = (t_int - 1) % L
-    prob_within = sum(run.pmf[:rem])
-    return (run.q_unmet ** full_blocks) * max(0.0, 1.0 - prob_within)
-
-
-def point_prob(run: RunResult, t_int: int) -> float:
-    """Exact P(T == t_int) under the i.i.d. renewal distribution."""
-    if t_int < 1:
-        return 0.0
-    L = run.block_len
-    blk = (t_int - 1) // L
-    idx = (t_int - 1) % L
-    return (run.q_unmet ** blk) * run.pmf[idx]
-
-
 # ---------------------------------------------------------------------------
-# Font & Cached LaTeX MathText Helper
+# Font Pack (Authentic STIX / Computer Modern Serif)
 # ---------------------------------------------------------------------------
 
 class FontPack:
     def __init__(self) -> None:
         mpl_ttf = os.path.join(os.path.dirname(matplotlib.__file__), "mpl-data", "fonts", "ttf")
-        self.serif_reg = self._pick([
-            os.path.join(mpl_ttf, "STIXGeneral.ttf"),
-            os.path.join(mpl_ttf, "DejaVuSerif.ttf"),
-            "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
-        ])
-        self.serif_bold = self._pick([
-            os.path.join(mpl_ttf, "STIXGeneralBol.ttf"),
-            os.path.join(mpl_ttf, "DejaVuSerif-Bold.ttf"),
-            "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
-        ])
-        self.serif_ital = self._pick([
-            os.path.join(mpl_ttf, "STIXGeneralItalic.ttf"),
-            os.path.join(mpl_ttf, "DejaVuSerif-Italic.ttf"),
-            self.serif_reg,
-        ])
-        self.sans_reg = self._pick([
-            os.path.join(mpl_ttf, "DejaVuSans.ttf"),
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        ])
-        self.sans_bold = self._pick([
-            os.path.join(mpl_ttf, "DejaVuSans-Bold.ttf"),
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        ])
-        self.mono_bold = self._pick([
-            os.path.join(mpl_ttf, "DejaVuSansMono-Bold.ttf"),
-            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
-        ])
-        self.mono_reg = self._pick([
-            os.path.join(mpl_ttf, "DejaVuSansMono.ttf"),
-            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-        ])
+        self.paths = {
+            "serif": self._pick([
+                os.path.join(mpl_ttf, "STIXGeneral.ttf"),
+                os.path.join(mpl_ttf, "DejaVuSerif.ttf"),
+                "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+            ]),
+            "serif_b": self._pick([
+                os.path.join(mpl_ttf, "STIXGeneralBol.ttf"),
+                os.path.join(mpl_ttf, "DejaVuSerif-Bold.ttf"),
+                "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+            ]),
+            "serif_i": self._pick([
+                os.path.join(mpl_ttf, "STIXGeneralItalic.ttf"),
+                os.path.join(mpl_ttf, "DejaVuSerif-Italic.ttf"),
+                "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+            ]),
+            "mono": self._pick([
+                os.path.join(mpl_ttf, "DejaVuSansMono.ttf"),
+                "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+            ]),
+        }
         self._cache: Dict[Tuple[str, int], ImageFont.FreeTypeFont] = {}
-        self._math_cache: Dict[Tuple[str, int, str], Image.Image] = {}
 
     @staticmethod
-    def _pick(paths: List[str]) -> str:
-        for p in paths:
+    def _pick(cands: List[str]) -> str:
+        for p in cands:
             if os.path.exists(p):
                 return p
-        raise FileNotFoundError(f"None of font paths found: {paths}")
+        raise FileNotFoundError(f"Missing fonts: {cands}")
 
     def get(self, style: str, size: int) -> ImageFont.FreeTypeFont:
         key = (style, size)
         if key not in self._cache:
-            path_map = {
-                "serif": self.serif_reg,
-                "serif_b": self.serif_bold,
-                "serif_i": self.serif_ital,
-                "sans": self.sans_reg,
-                "sans_b": self.sans_bold,
-                "mono": self.mono_reg,
-                "mono_b": self.mono_bold,
-            }
-            self._cache[key] = ImageFont.truetype(path_map[style], size)
+            self._cache[key] = ImageFont.truetype(self.paths[style], size)
         return self._cache[key]
 
-    def math_img(self, tex: str, fontsize: int, color_hex: str = "#EEF2F8", dpi: int = 180) -> Image.Image:
-        """Render a crisp Computer Modern mathtext expression to a tight RGBA PIL image."""
-        key = (tex, fontsize, color_hex)
-        if key in self._math_cache:
-            return self._math_cache[key]
-        plt.rcParams["mathtext.fontset"] = "cm"
-        fig = plt.figure(figsize=(0.1, 0.1), dpi=dpi)
-        fig.patch.set_alpha(0.0)
-        fig.text(0.0, 0.0, tex, fontsize=fontsize, color=color_hex)
-        buf = io.BytesIO()
-        fig.savefig(buf, format="png", dpi=dpi, transparent=True, bbox_inches="tight", pad_inches=0.04)
-        plt.close(fig)
-        buf.seek(0)
-        img = Image.open(buf).convert("RGBA")
-        bbox = img.getbbox()
-        if bbox:
-            img = img.crop(bbox)
-        self._math_cache[key] = img
-        return img
+
+# ---------------------------------------------------------------------------
+# Exact Decision Tree Layout (Static for T <= 6, Seamless Sliding for T > 6)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class TreeNode:
+    key: str            # prefix string inside block ("" at t=0, "+" at t=1, ...)
+    depth: int          # integer t in block
+    y: float            # vertical world coord (+ is UP!)
+    local_pos: int      # sum(+1 for '+', -1 for '-')
+    is_choice: bool     # has 2 real outgoing branches in full strategy
+    is_stub: bool       # unexpanded untaken sibling leaf (shows subtle "...")
+    marg_p: float       # marginal probability from root
+
+
+@dataclass
+class TreeEdge:
+    parent: str
+    child: str
+    depth: int          # child depth (step number 1..L)
+    step: str           # '+' (F) or '-' (B)
+    cond_p: float       # exact P(child | parent)
+    marg_p: float       # exact P(child)
+    is_forced: bool     # cond_p == 1.0
+
+
+@dataclass
+class TreeLayout:
+    nodes: Dict[str, TreeNode]
+    edges: List[TreeEdge]
+    max_depth: int
+    is_static: bool
+    y_full_center: float
+    y_full_span: float
+
+
+def build_block_tree(
+    word_a: str,
+    word_b: str,
+    steps_in_block: int,
+    pref_w: Dict[str, int],
+    total: int,
+    block_len: int,
+) -> TreeLayout:
+    """
+    Build a guaranteed non-crossing layout of the exact single-player decision tree:
+      - Always includes the full exact opening tree up to depth 6 (for L=27, exactly 9 leaves).
+      - If steps_in_block > 6, extends along player A's and player B's exact visited paths
+        up to steps_in_block, adding every real sibling branch with exact conditional probability.
+    """
+    def has_prefix(s: str) -> bool:
+        return pref_w.get(s, 0) > 0
+
+    def local_pos(s: str) -> int:
+        return sum(1 if c == "+" else -1 for c in s)
+
+    def children_of(s: str) -> List[str]:
+        if len(s) >= block_len:
+            return []
+        out = []
+        if has_prefix(s + "+"):
+            out.append(s + "+")
+        if has_prefix(s + "-"):
+            out.append(s + "-")
+        return out
+
+    # Step 1: Collect full opening tree up to depth d_base = min(6, block_len)
+    d_base = min(6, block_len)
+    base_leaves: List[str] = []
+
+    def dfs_base(s: str) -> None:
+        if len(s) == d_base:
+            base_leaves.append(s)
+            return
+        ch = children_of(s)
+        if not ch:
+            base_leaves.append(s)
+            return
+        for c in ch:  # '+' before '-' so F branches upward!
+            dfs_base(c)
+
+    dfs_base("")
+    n_base = len(base_leaves)
+
+    # Evenly spaced vertical positions for base leaves (+ is UP, symmetric around 0)
+    node_y: Dict[str, float] = {}
+    base_span = 4.95
+    if n_base == 1:
+        node_y[base_leaves[0]] = 0.0
+    else:
+        for i, lf in enumerate(base_leaves):
+            node_y[lf] = base_span * 0.5 - i * (base_span / (n_base - 1))
+
+    # Internal nodes of base tree
+    for d in range(d_base - 1, -1, -1):
+        prefs = sorted({lf[:d] for lf in base_leaves})
+        for p in prefs:
+            ch = [c for c in node_y if len(c) == d + 1 and c.startswith(p)]
+            node_y[p] = node_y[ch[0]] if len(ch) == 1 else 0.5 * (min(node_y[c] for c in ch) + max(node_y[c] for c in ch))
+
+    # Polish the iconic 9-leaf L=27 opening positions to match decision_tree.png elegance
+    if d_base == 6 and n_base == 9 and "++----" in node_y and "+---++" in node_y:
+        fixed_ys = {
+            "++---+":  2.42,
+            "++----":  1.80,
+            "+-+--+":  1.12,
+            "+-+---":  0.50,
+            "+--++-": -0.18,
+            "+--+-+": -0.78,
+            "+--+--": -1.36,
+            "+---++": -1.96,
+            "+----+": -2.50,
+            "++":  2.11, "++-":  2.11, "++--":  2.11, "++---":  2.11,
+            "+-+": 0.81, "+-+-": 0.81, "+-+--": 0.81,
+            "+--": -1.16, "+--+": -0.77, "+---": -2.23,
+            "+-": -0.36, "+": 0.16, "": 0.16,
+        }
+        for k, v in fixed_ys.items():
+            if k in node_y:
+                node_y[k] = v
+
+    stub_keys = set()
+    is_static = (steps_in_block <= d_base)
+
+    # Step 2: If run extends past depth 6, attach exact spine + real siblings cleanly!
+    if not is_static:
+        # Mark unvisited base leaves at depth 6 as stub leaves
+        vis_a_set = {word_a[:k] for k in range(steps_in_block + 1)}
+        vis_b_set = {word_b[:k] for k in range(steps_in_block + 1)}
+        for lf in base_leaves:
+            if lf not in vis_a_set and lf not in vis_b_set:
+                stub_keys.add(lf)
+
+        # Find first divergence depth (1-based)
+        split_d = steps_in_block + 1
+        for k in range(1, steps_in_block + 1):
+            if word_a[k - 1] != word_b[k - 1]:
+                split_d = k
+                break
+
+        def add_sibling(parent_key: str, taken_char: str, spine_y: float, sib_offset: float) -> None:
+            sib_char = "-" if taken_char == "+" else "+"
+            sk = parent_key + sib_char
+            if has_prefix(sk) and sk not in node_y:
+                node_y[sk] = spine_y + (sib_offset if sib_char == "+" else -sib_offset)
+                stub_keys.add(sk)
+
+        if split_d > d_base:
+            # Shared spine at depth d_base .. split_d - 1
+            spine_y = node_y[word_a[:d_base]]
+            for k in range(d_base + 1, min(split_d, steps_in_block + 1)):
+                pk = word_a[:k - 1]
+                ch_char = word_a[k - 1]
+                node_y[word_a[:k]] = spine_y
+                add_sibling(pk, ch_char, spine_y, sib_offset=1.08)
+
+            # Fork at split_d (if they split inside this block)
+            if split_d <= steps_in_block:
+                sep = 1.48
+                a_is_up = (word_a[split_d - 1] == "+")
+                ya = spine_y + (sep if a_is_up else -sep)
+                yb = spine_y + (-sep if a_is_up else sep)
+                node_y[word_a[:split_d]] = ya
+                node_y[word_b[:split_d]] = yb
+                for k in range(split_d + 1, steps_in_block + 1):
+                    node_y[word_a[:k]] = ya
+                    add_sibling(word_a[:k - 1], word_a[k - 1], ya, sib_offset=0.82)
+                    node_y[word_b[:k]] = yb
+                    add_sibling(word_b[:k - 1], word_b[k - 1], yb, sib_offset=0.82)
+        else:
+            # Already split at or before depth 6: glide smoothly to well-separated lanes
+            ya0 = node_y[word_a[:d_base]]
+            yb0 = node_y[word_b[:d_base]]
+            mid_y = 0.5 * (ya0 + yb0)
+            sep = 1.48
+            a_is_up = (ya0 >= yb0)
+            ya_tgt = mid_y + (sep if a_is_up else -sep)
+            yb_tgt = mid_y + (-sep if a_is_up else sep)
+            for k in range(d_base + 1, steps_in_block + 1):
+                u = clamp((k - d_base) / 2.0)
+                ya = lerp(ya0, ya_tgt, smooth(u))
+                yb = lerp(yb0, yb_tgt, smooth(u))
+                node_y[word_a[:k]] = ya
+                add_sibling(word_a[:k - 1], word_a[k - 1], ya, sib_offset=0.82)
+                node_y[word_b[:k]] = yb
+                add_sibling(word_b[:k - 1], word_b[k - 1], yb, sib_offset=0.82)
+
+        # Optional 1-step subtle lookahead stubs past final node if < block_len
+        if steps_in_block < block_len:
+            for w in ({word_a[:steps_in_block], word_b[:steps_in_block]}):
+                sy = node_y[w]
+                chs = children_of(w)
+                if len(chs) == 1:
+                    node_y[chs[0]] = sy
+                    stub_keys.add(chs[0])
+                elif len(chs) == 2:
+                    node_y[chs[0]] = sy + 0.62
+                    node_y[chs[1]] = sy - 0.62
+                    stub_keys.add(chs[0])
+                    stub_keys.add(chs[1])
+
+    # Build TreeNode and TreeEdge tables
+    nodes: Dict[str, TreeNode] = {}
+    edges: List[TreeEdge] = []
+    for k, yv in node_y.items():
+        chs = children_of(k)
+        nodes[k] = TreeNode(
+            key=k,
+            depth=len(k),
+            y=yv,
+            local_pos=local_pos(k),
+            is_choice=(len(chs) == 2) or (len(k) == 0),
+            is_stub=(k in stub_keys),
+            marg_p=pref_w[k] / total,
+        )
+        if len(k) > 0:
+            par = k[:-1]
+            cp = pref_w[k] / pref_w[par]
+            edges.append(TreeEdge(
+                parent=par,
+                child=k,
+                depth=len(k),
+                step=k[-1],
+                cond_p=cp,
+                marg_p=pref_w[k] / total,
+                is_forced=(cp > 0.9999),
+            ))
+
+    max_depth = max(n.depth for n in nodes.values())
+    return TreeLayout(
+        nodes=nodes,
+        edges=edges,
+        max_depth=max_depth,
+        is_static=is_static,
+        y_full_center=-0.04,
+        y_full_span=5.75,
+    )
 
 
 # ---------------------------------------------------------------------------
-# Fast Analytical Anti-Aliased SDF & Glow Primitives (NumPy float/uint8)
-# ---------------------------------------------------------------------------
-
-def make_vignette_bg(w: int, h: int) -> np.ndarray:
-    """Deep 3Blue1Brown slate gradient with subtle radial spotlight & faint grid."""
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    nx = (xx - w * 0.48) / (w * 0.62)
-    ny = (yy - h * 0.36) / (h * 0.68)
-    r2 = np.clip(nx * nx + ny * ny, 0.0, 1.45)
-    t = np.clip(r2 ** 0.72, 0.0, 1.0)[..., None]
-    bg = BG_CENTER * (1.0 - t) + BG_EDGE * t
-    # Subtle faint blue nebula tint behind upper number line
-    ny_line = (yy - 246.0) / 170.0
-    nx_line = (xx - w * 0.36) / (w * 0.48)
-    glow = np.exp(-(nx_line * nx_line + ny_line * ny_line)) * 7.5
-    bg[..., 0] += glow * 0.35
-    bg[..., 1] += glow * 0.75
-    bg[..., 2] += glow * 1.15
-    return np.clip(bg, 0, 255).astype(np.uint8)
-
-
-def make_radial_glow(radius: int, rgb: Tuple[int, int, int], power: float = 2.2, peak: float = 1.0) -> Image.Image:
-    """Create a silky circular radial glow RGBA sprite of size (2r+1, 2r+1)."""
-    sz = 2 * radius + 1
-    yy, xx = np.mgrid[-radius:radius + 1, -radius:radius + 1].astype(np.float32)
-    d = np.sqrt(xx * xx + yy * yy) / max(radius, 1)
-    a = np.clip(1.0 - d, 0.0, 1.0) ** power * peak
-    # Smooth Gaussian tail blend for zero visible ring cutoff
-    g = np.exp(-3.6 * d * d) * np.clip(1.0 - d, 0.0, 1.0) * peak
-    alpha = np.clip(0.55 * a + 0.45 * g, 0.0, 1.0)
-    arr = np.zeros((sz, sz, 4), dtype=np.uint8)
-    arr[..., 0] = rgb[0]
-    arr[..., 1] = rgb[1]
-    arr[..., 2] = rgb[2]
-    arr[..., 3] = (alpha * 255.0).astype(np.uint8)
-    return Image.fromarray(arr, mode="RGBA")
-
-
-def blend_sprite_add(canvas: np.ndarray, sprite_rgba: np.ndarray, cx: float, cy: float, strength: float = 1.0) -> None:
-    """Additive glow composite of an RGBA sprite centered at (cx, cy) onto uint8 RGB canvas."""
-    if strength <= 0.005:
-        return
-    h, w, _ = canvas.shape
-    sh, sw, _ = sprite_rgba.shape
-    x0 = int(round(cx)) - sw // 2
-    y0 = int(round(cy)) - sh // 2
-    sx0 = max(0, -x0)
-    sy0 = max(0, -y0)
-    dx0 = max(0, x0)
-    dy0 = max(0, y0)
-    cw = min(sw - sx0, w - dx0)
-    ch = min(sh - sy0, h - dy0)
-    if cw <= 0 or ch <= 0:
-        return
-    sp = sprite_rgba[sy0:sy0 + ch, sx0:sx0 + cw]
-    a = (sp[..., 3:4].astype(np.float32) / 255.0) * strength
-    dst = canvas[dy0:dy0 + ch, dx0:dx0 + cw].astype(np.float32)
-    dst += sp[..., :3].astype(np.float32) * a
-    canvas[dy0:dy0 + ch, dx0:dx0 + cw] = np.clip(dst, 0.0, 255.0).astype(np.uint8)
-
-
-def draw_glow_capsule(
-    canvas: np.ndarray,
-    x1: float, y1: float, x2: float, y2: float,
-    rgb: Tuple[int, int, int],
-    core_rgb: Optional[Tuple[int, int, int]] = None,
-    width: float = 2.4,
-    glow_radius: float = 11.0,
-    glow_strength: float = 0.42,
-    alpha: float = 1.0,
-) -> None:
-    """Analytical SDF anti-aliased glowing line segment with round caps on uint8 RGB canvas."""
-    if alpha <= 0.004:
-        return
-    h, w, _ = canvas.shape
-    pad = int(math.ceil(width + glow_radius + 2.0))
-    bx0 = max(0, int(math.floor(min(x1, x2))) - pad)
-    by0 = max(0, int(math.floor(min(y1, y2))) - pad)
-    bx1 = min(w, int(math.ceil(max(x1, x2))) + pad + 1)
-    by1 = min(h, int(math.ceil(max(y1, y2))) + pad + 1)
-    if bx1 <= bx0 or by1 <= by0:
-        return
-
-    yy, xx = np.mgrid[by0:by1, bx0:bx1].astype(np.float32)
-    vx = x2 - x1
-    vy = y2 - y1
-    len2 = vx * vx + vy * vy
-    if len2 < 1e-6:
-        dist = np.sqrt((xx - x1) ** 2 + (yy - y1) ** 2)
-    else:
-        proj = np.clip(((xx - x1) * vx + (yy - y1) * vy) / len2, 0.0, 1.0)
-        dx = xx - (x1 + proj * vx)
-        dy = yy - (y1 + proj * vy)
-        dist = np.sqrt(dx * dx + dy * dy)
-
-    dst = canvas[by0:by1, bx0:bx1].astype(np.float32)
-    col = np.array(rgb, dtype=np.float32)
-
-    # Outer additive neon glow
-    if glow_radius > 0.5 and glow_strength > 0.0:
-        g = np.exp(-((np.maximum(dist - width * 0.5, 0.0)) / (glow_radius * 0.42)) ** 1.65)
-        g *= np.clip(1.0 - dist / (width + glow_radius + 1.0), 0.0, 1.0)
-        dst += col * (g[..., None] * (glow_strength * alpha))
-
-    # Crisp anti-aliased body stroke
-    cov = np.clip(width * 0.5 + 0.65 - dist, 0.0, 1.0) * alpha
-    dst = dst * (1.0 - cov[..., None]) + col * cov[..., None]
-
-    # Hot inner specular core (signature 3b1b luminous stroke)
-    if core_rgb is not None and width >= 2.0:
-        ccol = np.array(core_rgb, dtype=np.float32)
-        ccov = np.clip(width * 0.22 + 0.35 - dist, 0.0, 1.0) * (0.65 * alpha)
-        dst = dst * (1.0 - ccov[..., None]) + ccol * ccov[..., None]
-
-    canvas[by0:by1, bx0:bx1] = np.clip(dst, 0.0, 255.0).astype(np.uint8)
-
-
-def draw_aa_circle(
-    canvas: np.ndarray,
-    cx: float, cy: float, radius: float,
-    rgb: Tuple[int, int, int],
-    alpha: float = 1.0,
-    ring_width: Optional[float] = None,
-    additive: bool = False,
-) -> None:
-    """Analytical SDF anti-aliased filled circle or ring on uint8 RGB canvas."""
-    if alpha <= 0.004 or radius <= 0.1:
-        return
-    h, w, _ = canvas.shape
-    extra = (ring_width * 0.5 if ring_width else 0.0) + 2.0
-    bx0 = max(0, int(math.floor(cx - radius - extra)))
-    by0 = max(0, int(math.floor(cy - radius - extra)))
-    bx1 = min(w, int(math.ceil(cx + radius + extra)) + 1)
-    by1 = min(h, int(math.ceil(cy + radius + extra)) + 1)
-    if bx1 <= bx0 or by1 <= by0:
-        return
-    yy, xx = np.mgrid[by0:by1, bx0:bx1].astype(np.float32)
-    dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
-    if ring_width is None:
-        cov = np.clip(radius + 0.65 - dist, 0.0, 1.0) * alpha
-    else:
-        cov = np.clip(ring_width * 0.5 + 0.65 - np.abs(dist - radius), 0.0, 1.0) * alpha
-    dst = canvas[by0:by1, bx0:bx1].astype(np.float32)
-    col = np.array(rgb, dtype=np.float32)
-    if additive:
-        dst += col * cov[..., None]
-    else:
-        dst = dst * (1.0 - cov[..., None]) + col * cov[..., None]
-    canvas[by0:by1, bx0:bx1] = np.clip(dst, 0.0, 255.0).astype(np.uint8)
-
-
-def make_walker_sprite(
-    rgb: Tuple[int, int, int], core: Tuple[int, int, int], scale: int = 3
-) -> Image.Image:
-    """Supersampled minimalist 3Blue1Brown-style stylized person silhouette beacon."""
-    W, H = 76, 98
-    im = Image.new("RGBA", (W * scale, H * scale), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    s = scale
-    cx = (W * s) // 2
-
-    # Soft outer rim & sleek rounded shoulders/body
-    body_box = [cx - 18 * s, 39 * s, cx + 18 * s, 88 * s]
-    d.rounded_rectangle(body_box, radius=16 * s, fill=(*rgb, 240), outline=(*core, 240), width=max(2, int(2.2 * s)))
-    # Subtle tapered leg gap notch at bottom
-    d.polygon([
-        (cx - 4 * s, 89 * s), (cx + 4 * s, 89 * s),
-        (cx, 73 * s),
-    ], fill=(12, 16, 26, 210))
-
-    # Inner body sheen
-    sheen_box = [cx - 11 * s, 45 * s, cx - 2 * s, 68 * s]
-    d.rounded_rectangle(sheen_box, radius=5 * s, fill=(*core, 75))
-
-    # Head circle with crisp luminous border
-    hr = 13.5 * s
-    hy = 22.5 * s
-    d.ellipse([cx - hr, hy - hr, cx + hr, hy + hr],
-              fill=(*rgb, 250), outline=(*core, 255), width=max(2, int(2.2 * s)))
-    # Tiny specular dot on head
-    d.ellipse([cx - 6.5 * s, hy - 7.5 * s, cx - 1.5 * s, hy - 2.5 * s], fill=(*core, 165))
-
-    return im.resize((W, H), Image.Resampling.LANCZOS)
-
-
-def paste_rgba_alpha(base: Image.Image, overlay: Image.Image, xy: Tuple[int, int], alpha: float = 1.0) -> None:
-    if alpha <= 0.004:
-        return
-    a_ch = overlay.getchannel("A")
-    if alpha < 0.996:
-        a_ch = a_ch.point(lambda v: int(v * alpha))
-    if base.mode == "RGB":
-        base.paste(overlay, xy, mask=a_ch)
-    else:
-        ov = overlay.copy()
-        ov.putalpha(a_ch)
-        base.alpha_composite(ov, dest=xy)
-
-
-def draw_text_centered(
-    draw: ImageDraw.ImageDraw, cx: float, cy: float, text: str,
-    font: ImageFont.FreeTypeFont, fill: Tuple[int, ...], anchor: str = "mm"
-) -> None:
-    draw.text((cx, cy), text, font=font, fill=fill, anchor=anchor)
-
-
-# ---------------------------------------------------------------------------
-# Dynamic Step-Pacing Timeline Builder
+# Timeline / Pacing Builder
 # ---------------------------------------------------------------------------
 
 @dataclass
 class Timeline:
-    t_title_end: float        # end of pure title card
-    t_title_fade: float       # crossfade complete into stage
-    t_setup_end: float        # stage elements & coin-flips fully settled
-    step_starts: List[float]  # len T: wall-clock start of step k (1-indexed -> idx k-1)
-    step_move_ends: List[float]  # len T: wall-clock end of glide for step k
-    step_ends: List[float]    # len T: wall-clock end of pause beat after step k
-    t_meet: float             # exact moment players collide
-    t_outro_start: float      # summary card fades in
-    t_fade_out: float         # fade to black begins
-    total_dur: float          # total video duration (seconds)
+    t_intro_end: float
+    step_starts: List[float]
+    step_move_ends: List[float]
+    step_ends: List[float]
+    t_meet: float
+    t_fade_out: float
+    total_dur: float
 
 
 def build_timeline(run: RunResult) -> Timeline:
     T = run.meet_time
-    t_title_end = 2.4
-    t_title_fade = 3.1
-    t_setup_end = 6.2
-
-    step_starts: List[float] = []
-    step_move_ends: List[float] = []
-    step_ends: List[float] = []
-    cur = t_setup_end
+    t_intro_end = 2.0
+    starts: List[float] = []
+    move_ends: List[float] = []
+    ends: List[float] = []
+    cur = t_intro_end
 
     for k in range(1, T + 1):
         d_prev = run.dists[k - 1]
         d_cur = run.dists[k]
         is_final = (k == T)
-        is_wrong_break = (d_cur > d_prev)
+        is_wrong = (d_cur > d_prev)
 
-        if T <= 8:
-            # Short typical run: unhurried, super readable
+        # Check if both players are on a forced 100% step (no coin flip to read!)
+        blk = (k - 1) // run.block_len
+        st = (k - 1) % run.block_len
+        drw = run.draws[blk]
+        pa = drw.word_a[:st + 1]
+        pb = drw.word_b[:st + 1]
+        ca = run.pref_w[pa] / run.pref_w[pa[:-1]]
+        cb = run.pref_w[pb] / run.pref_w[pb[:-1]]
+        both_forced = (ca > 0.9999 and cb > 0.9999)
+
+        if T <= 6:
             if is_final:
-                move_d, pause_d = 1.25, 0.35
-            elif is_wrong_break:
-                move_d, pause_d = 1.15, 0.55
+                mv, ps = 1.65, 0.35
+            elif k == 1:
+                mv, ps = 1.15, 0.55
+            elif both_forced:
+                mv, ps = 0.95, 0.35
             else:
-                move_d, pause_d = 1.00, 0.45
-        elif T <= 15:
+                mv, ps = 1.30, 0.72
+        elif T <= 12:
             if is_final:
-                move_d, pause_d = 1.25, 0.30
-            elif is_wrong_break:
-                move_d, pause_d = 0.95, 0.45
-            elif k <= 4:
-                move_d, pause_d = 0.78, 0.30
+                mv, ps = 1.50, 0.35
+            elif is_wrong:
+                mv, ps = 1.10, 0.55
+            elif both_forced:
+                mv, ps = 0.65, 0.22
             else:
-                move_d, pause_d = 0.58, 0.20
+                mv, ps = 0.90, 0.38
         else:
-            # Long unlucky run (20-27+ steps): dramatic 3b1b rhythm!
+            # Long run: calm readable rhythm — slow down on splits & meeting, flow through lockstep
             if is_final:
-                move_d, pause_d = 1.35, 0.30
-            elif is_wrong_break:
-                # Slow down so viewers feel the gut-punch divergence!
-                move_d, pause_d = 0.92, 0.55
+                mv, ps = 1.55, 0.35
+            elif is_wrong:
+                mv, ps = 1.05, 0.55
             elif d_prev > 2 and d_cur == 2:
-                move_d, pause_d = 0.68, 0.26
-            elif k <= 4:
-                move_d, pause_d = 0.70, 0.26
-            elif k == 5:
-                move_d, pause_d = 0.62, 0.22
+                mv, ps = 0.82, 0.32
+            elif k == 2:
+                mv, ps = 0.95, 0.40
+            elif k <= 5 and both_forced:
+                mv, ps = 0.56, 0.16
+            elif both_forced:
+                mv, ps = 0.46, 0.12
             elif k >= T - 2:
-                move_d, pause_d = 0.72, 0.28
+                mv, ps = 0.80, 0.30
             elif k < T and run.dists[k + 1] > run.dists[k]:
-                # Slight breath right before first wrong-way break
-                move_d, pause_d = 0.58, 0.26
+                mv, ps = 0.65, 0.34
             else:
-                # Hypnotic parallel lockstep acceleration
-                move_d, pause_d = 0.40, 0.12
+                mv, ps = 0.54, 0.20
 
-        step_starts.append(cur)
-        step_move_ends.append(cur + move_d)
-        step_ends.append(cur + move_d + pause_d)
-        cur += move_d + pause_d
+        starts.append(cur)
+        move_ends.append(cur + mv)
+        ends.append(cur + mv + ps)
+        cur += mv + ps
 
-    t_meet = step_move_ends[-1]
-    t_outro_start = t_meet + 1.05
-    t_fade_out = t_outro_start + 4.35
+    t_meet = move_ends[-1]
+    t_fade_out = t_meet + 3.6
     total_dur = t_fade_out + 0.85
-    return Timeline(
-        t_title_end=t_title_end,
-        t_title_fade=t_title_fade,
-        t_setup_end=t_setup_end,
-        step_starts=step_starts,
-        step_move_ends=step_move_ends,
-        step_ends=step_ends,
-        t_meet=t_meet,
-        t_outro_start=t_outro_start,
-        t_fade_out=t_fade_out,
-        total_dur=total_dur,
-    )
+    return Timeline(t_intro_end, starts, move_ends, ends, t_meet, t_fade_out, total_dur)
 
 
-def eval_sim_time(tl: Timeline, wall_t: float) -> Tuple[float, int, float, bool]:
-    """
-    Map wall-clock time to:
-      sim_t        : continuous simulation time in [0, T] (with eased within-step motion)
-      active_step  : 1-based step currently executing (or last completed step; 0 before walk)
-      step_pulse   : impulse in [0, 1] peaking right as an integer step lands
-      has_met      : True once wall_t >= tl.t_meet
-    """
+def eval_sim_time(tl: Timeline, wall_t: float) -> Tuple[float, int, bool, bool]:
+    """Return (sim_t, active_step, in_pause_before_next, has_met)."""
     T = len(tl.step_starts)
     if wall_t <= tl.step_starts[0]:
-        return 0.0, 0, 0.0, False
+        return 0.0, 0, True, False
     if wall_t >= tl.t_meet:
-        dt = wall_t - tl.t_meet
-        return float(T), T, math.exp(-dt * 4.0), True
-
+        return float(T), T, False, True
     for i in range(T):
-        s0 = tl.step_starts[i]
-        sm = tl.step_move_ends[i]
-        s1 = tl.step_ends[i]
+        s0, sm, s1 = tl.step_starts[i], tl.step_move_ends[i], tl.step_ends[i]
         if wall_t < sm:
             u = (wall_t - s0) / max(sm - s0, 1e-6)
-            return i + walk_step_ease(u), i + 1, 0.0, False
+            return i + walk_ease(u), i + 1, False, False
         if wall_t < s1:
-            dt = wall_t - sm
-            return float(i + 1), i + 1, math.exp(-dt * 7.5), False
-    return float(T), T, 0.0, True
+            return float(i + 1), i + 1, True, False
+    return float(T), T, False, True
 
 
 # ---------------------------------------------------------------------------
-# Soft, Warm 3Blue1Brown-Style Synthesized Audio Track
+# Soft, Minimal Synthesized Audio (optional, disable with --no-audio)
 # ---------------------------------------------------------------------------
 
 def synthesize_audio(run: RunResult, tl: Timeline, wav_path: str, sr: int = 44100) -> None:
-    """Synthesize subtle felt-marimba step ticks, wrong-way pulse, and warm rendezvous chime."""
     n = int(math.ceil(tl.total_dur * sr))
     buf_l = np.zeros(n, dtype=np.float32)
     buf_r = np.zeros(n, dtype=np.float32)
 
     def add_tone(t0: float, freq: float, dur: float, amp: float, pan: float = 0.0,
-                 decay: float = 9.0, h2: float = 0.16, h3: float = 0.04) -> None:
+                 decay: float = 10.0, h2: float = 0.12) -> None:
         i0 = int(t0 * sr)
         length = int(dur * sr)
         if i0 >= n or length <= 0:
             return
         i1 = min(n, i0 + length)
         tt = np.arange(i1 - i0, dtype=np.float32) / sr
-        attack = np.clip(tt / 0.008, 0.0, 1.0)
-        env = attack * np.exp(-decay * tt) * np.clip((dur - tt) / 0.02, 0.0, 1.0)
-        sig = (
-            np.sin(2.0 * math.pi * freq * tt)
-            + h2 * np.sin(4.0 * math.pi * freq * tt)
-            + h3 * np.sin(6.0 * math.pi * freq * tt)
-        ) * (env * amp)
-        gl = math.sqrt(0.5 * (1.0 - pan))
-        gr = math.sqrt(0.5 * (1.0 + pan))
-        buf_l[i0:i1] += sig * gl
-        buf_r[i0:i1] += sig * gr
+        env = np.clip(tt / 0.008, 0.0, 1.0) * np.exp(-decay * tt) * np.clip((dur - tt) / 0.02, 0.0, 1.0)
+        sig = (np.sin(2.0 * math.pi * freq * tt) + h2 * np.sin(4.0 * math.pi * freq * tt)) * (env * amp)
+        buf_l[i0:i1] += sig * math.sqrt(0.5 * (1.0 - pan))
+        buf_r[i0:i1] += sig * math.sqrt(0.5 * (1.0 + pan))
 
-    # Soft opening pad shimmer (D major / suspended, very quiet)
-    for f, a, p in [(146.83, 0.028, -0.2), (220.00, 0.024, 0.2), (293.66, 0.018, 0.0), (369.99, 0.014, 0.15)]:
-        add_tone(0.15, f, 3.8, a, pan=p, decay=0.85, h2=0.05, h3=0.0)
-
-    # Subtle coin-flip chimes during stage setup
-    add_tone(4.15, 523.25, 0.45, 0.06, pan=-0.35, decay=7.5)
-    add_tone(4.35, 587.33, 0.45, 0.06, pan=+0.35, decay=7.5)
-
-    # Pentatonic scale for gentle marimba step landings
-    scale = [293.66, 329.63, 369.99, 440.00, 493.88, 587.33, 659.25]
-    T = run.meet_time
-    for k in range(1, T):
+    scale = [293.66, 329.63, 369.99, 440.00, 493.88, 587.33]
+    for k in range(1, run.meet_time):
         t_land = tl.step_move_ends[k - 1]
-        d_prev = run.dists[k - 1]
-        d_cur = run.dists[k]
+        d_prev, d_cur = run.dists[k - 1], run.dists[k]
         if d_cur > d_prev:
-            # Wrong-way symmetry break: soft warm minor-2nd tension drop
-            add_tone(t_land - 0.04, 220.0, 0.70, 0.085, pan=-0.25, decay=4.0, h2=0.22)
-            add_tone(t_land - 0.02, 207.65, 0.70, 0.075, pan=+0.25, decay=4.0, h2=0.18)
+            add_tone(t_land - 0.02, 220.0, 0.55, 0.055, pan=-0.2, decay=4.8)
+            add_tone(t_land, 207.65, 0.55, 0.048, pan=+0.2, decay=4.8)
         elif d_cur < d_prev:
-            # Closing back toward d=2: hopeful lift
-            add_tone(t_land - 0.02, 440.0, 0.40, 0.065, pan=0.0, decay=7.0)
-            add_tone(t_land + 0.03, 554.37, 0.40, 0.055, pan=0.1, decay=7.5)
+            add_tone(t_land - 0.01, 440.0, 0.35, 0.048, pan=0.0, decay=7.5)
         else:
-            # Mirrored step: soft felt tick climbing subtly with position
-            pos_mid = 0.5 * (run.path_a[k] + run.path_b[k])
-            idx = int(round(pos_mid + 3)) % len(scale)
-            f = scale[idx]
-            amp = 0.048 if T > 12 else 0.062
-            add_tone(t_land - 0.015, f, 0.24, amp, pan=-0.15 if k % 2 == 0 else 0.15, decay=13.0, h2=0.10, h3=0.02)
+            idx = (run.path_a[k] + run.path_b[k] + 10) % len(scale)
+            add_tone(t_land - 0.01, scale[idx], 0.20, 0.036, pan=-0.12 if k % 2 == 0 else 0.12, decay=14.0)
 
-    # Triumphant warm major-9th harmonic chord on rendezvous!
-    chord = [
-        (293.66, 0.10, -0.25, 0.00),  # D4
-        (369.99, 0.08, +0.20, 0.02),  # F#4
-        (440.00, 0.08, -0.15, 0.04),  # A4
-        (554.37, 0.06, +0.30, 0.07),  # C#5
-        (659.25, 0.05,  0.00, 0.10),  # E5
-        (880.00, 0.035, 0.10, 0.13),  # A5
-    ]
-    for f, a, p, off in chord:
-        add_tone(tl.t_meet + off, f, 3.8, a, pan=p, decay=1.15, h2=0.12, h3=0.03)
+    # Gentle warm harmonic triad on meeting
+    for f, a, p, off in [
+        (293.66, 0.075, -0.2, 0.00),
+        (369.99, 0.060, +0.2, 0.02),
+        (440.00, 0.060, -0.1, 0.04),
+        (587.33, 0.040, +0.1, 0.07),
+    ]:
+        add_tone(tl.t_meet + off, f, 3.2, a, pan=p, decay=1.35)
 
-    # Global soft fade-out at end
     fo0 = int(tl.t_fade_out * sr)
     if fo0 < n:
         fade = np.linspace(1.0, 0.0, n - fo0, dtype=np.float32)
         buf_l[fo0:] *= fade
         buf_r[fo0:] *= fade
 
-    # Gentle soft-clip limiter
     stereo = np.stack([buf_l, buf_r], axis=-1)
     peak = float(np.max(np.abs(stereo)))
-    if peak > 0.72:
-        stereo *= 0.72 / peak
+    if peak > 0.65:
+        stereo *= 0.65 / peak
     pcm = (np.clip(stereo, -1.0, 1.0) * 32767.0).astype(np.int16)
-
     with wave.open(wav_path, "wb") as wf:
         wf.setnchannels(2)
         wf.setsampwidth(2)
@@ -870,1189 +685,815 @@ def synthesize_audio(run: RunResult, tl: Timeline, wav_path: str, sr: int = 4410
 
 
 # ---------------------------------------------------------------------------
-# Main 3Blue1Brown Frame Renderer (1920 x 1080)
+# Flat Supersampled Vector Helpers (Pure 3Blue1Brown / Manim Aesthetic)
 # ---------------------------------------------------------------------------
 
-class RendezvousRenderer:
-    def __init__(
-        self,
-        run: RunResult,
-        tl: Timeline,
-        run_label: str,
-        hist_scale: str = "auto",
-        width: int = 1920,
-        height: int = 1080,
-    ) -> None:
+def bezier_sample(x0: float, y0: float, x1: float, y1: float, n: int = 36, tension: float = 0.48) -> List[Tuple[float, float]]:
+    dx = (x1 - x0) * tension
+    cx0, cx1 = x0 + dx, x1 - dx
+    pts: List[Tuple[float, float]] = []
+    for i in range(n + 1):
+        u = i / n
+        om = 1.0 - u
+        x = (om ** 3) * x0 + 3.0 * (om ** 2) * u * cx0 + 3.0 * om * (u ** 2) * cx1 + (u ** 3) * x1
+        y = (om ** 3) * y0 + 3.0 * (om ** 2) * u * y0 + 3.0 * om * (u ** 2) * y1 + (u ** 3) * y1
+        pts.append((x, y))
+    return pts
+
+
+def bezier_point(x0: float, y0: float, x1: float, y1: float, u: float, tension: float = 0.48) -> Tuple[float, float]:
+    dx = (x1 - x0) * tension
+    om = 1.0 - u
+    x = (om ** 3) * x0 + 3.0 * (om ** 2) * u * (x0 + dx) + 3.0 * om * (u ** 2) * (x1 - dx) + (u ** 3) * x1
+    y = (om ** 3) * y0 + 3.0 * (om ** 2) * u * y0 + 3.0 * om * (u ** 2) * y1 + (u ** 3) * y1
+    return x, y
+
+
+def bezier_partial(x0: float, y0: float, x1: float, y1: float, u_end: float, n: int = 28, tension: float = 0.48) -> List[Tuple[float, float]]:
+    u_end = clamp(u_end)
+    if u_end <= 1e-4:
+        return []
+    steps = max(4, int(math.ceil(n * u_end)))
+    return [bezier_point(x0, y0, x1, y1, (i / steps) * u_end, tension) for i in range(steps + 1)]
+
+
+def draw_dashed_polyline(
+    dr: ImageDraw.ImageDraw,
+    pts: List[Tuple[float, float]],
+    color: Tuple[int, int, int],
+    width: int,
+    dash_len: float,
+    gap_len: float,
+) -> None:
+    """Arc-length-uniform dashed curve drawing (for 2x SSAA canvas)."""
+    if len(pts) < 2:
+        return
+    period = dash_len + gap_len
+    acc = 0.0
+    cur_seg: List[Tuple[float, float]] = []
+    for i in range(len(pts) - 1):
+        ax, ay = pts[i]
+        bx, by = pts[i + 1]
+        seg_l = math.hypot(bx - ax, by - ay)
+        if seg_l < 1e-6:
+            continue
+        pos = 0.0
+        while pos < seg_l:
+            phase = acc % period
+            on = phase < dash_len
+            rem_phase = (dash_len - phase) if on else (period - phase)
+            take = min(rem_phase, seg_l - pos)
+            u0 = pos / seg_l
+            u1 = (pos + take) / seg_l
+            p0 = (ax + (bx - ax) * u0, ay + (by - ay) * u0)
+            p1 = (ax + (bx - ax) * u1, ay + (by - ay) * u1)
+            if on:
+                if not cur_seg:
+                    cur_seg.append(p0)
+                cur_seg.append(p1)
+                if phase + take >= dash_len - 1e-5:
+                    if len(cur_seg) >= 2:
+                        dr.line(cur_seg, fill=color, width=width, joint="curve")
+                    cur_seg = []
+            pos += take
+            acc += take
+    if len(cur_seg) >= 2:
+        dr.line(cur_seg, fill=color, width=width, joint="curve")
+
+
+def draw_arrow_icon(
+    dr: ImageDraw.ImageDraw, cx: float, cy: float, direction: int,
+    color: Tuple[int, int, int], length: float = 18.0, head: float = 6.0, width: int = 2
+) -> None:
+    """Flat crisp vector horizontal arrow (no Unicode glyph dependency)."""
+    x_tail = cx - direction * (length * 0.5)
+    x_tip = cx + direction * (length * 0.5)
+    x_base = x_tip - direction * head
+    dr.line([(x_tail, cy), (x_base, cy)], fill=color, width=width)
+    dr.polygon([(x_tip, cy), (x_base, cy - head * 0.68), (x_base, cy + head * 0.68)], fill=color)
+
+
+def make_flat_person_sprite(rgb: Tuple[int, int, int], ss: int = 4) -> Image.Image:
+    """Ultra-minimalist flat Manim-style person silhouette (zero glow, zero gloss)."""
+    W, H = 44, 68
+    im = Image.new("RGBA", (W * ss, H * ss), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    cx = (W * ss) / 2.0
+
+    # Simple flat circular head
+    hr = 8.4 * ss
+    hy = 13.5 * ss
+    d.ellipse([cx - hr, hy - hr, cx + hr, hy + hr], fill=(*rgb, 255))
+
+    # Clean flat rounded torso / legs
+    d.rounded_rectangle(
+        [cx - 12.2 * ss, 25.5 * ss, cx + 12.2 * ss, 63.0 * ss],
+        radius=10.5 * ss, fill=(*rgb, 255)
+    )
+    # Subtle notch at base suggesting two legs
+    d.polygon([
+        (cx - 2.6 * ss, 64.0 * ss),
+        (cx + 2.6 * ss, 64.0 * ss),
+        (cx, 48.0 * ss),
+    ], fill=(0, 0, 0, 255))
+
+    return im.resize((W, H), Image.Resampling.LANCZOS)
+
+
+def make_flat_dot_sprite(rgb: Tuple[int, int, int], radius: int = 11, border: int = 2, ss: int = 4) -> Image.Image:
+    """Razor-sharp 4x supersampled solid circular marker with crisp black ring."""
+    sz = 2 * (radius + border + 1)
+    im = Image.new("RGBA", (sz * ss, sz * ss), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    c = (sz * ss) / 2.0
+    ro = (radius + border) * ss
+    ri = radius * ss
+    d.ellipse([c - ro, c - ro, c + ro, c + ro], fill=(0, 0, 0, 255))
+    d.ellipse([c - ri, c - ri, c + ri, c + ri], fill=(*rgb, 255))
+    return im.resize((sz, sz), Image.Resampling.LANCZOS)
+
+
+# ---------------------------------------------------------------------------
+# Minimalist Flat-Black 3Blue1Brown Renderer (1920 x 1080)
+# ---------------------------------------------------------------------------
+
+class MinimalistRenderer:
+    def __init__(self, run: RunResult, tl: Timeline, width: int = 1920, height: int = 1080) -> None:
         self.run = run
         self.tl = tl
-        self.run_label = run_label
         self.W = width
         self.H = height
-        if hist_scale == "auto":
-            self.hist_scale = "log" if run.meet_time >= 12 else "linear"
-        else:
-            self.hist_scale = hist_scale
+        self.SS = 2  # 2x supersampling for silky anti-aliased flat curves & circles
 
         self.fonts = FontPack()
-        self.bg_base = make_vignette_bg(width, height)
+        self.person_a = make_flat_person_sprite(BLUE_C, ss=4)
+        self.person_b = make_flat_person_sprite(YELLOW_D, ss=4)
+        self.dot_a = make_flat_dot_sprite(BLUE_C, radius=11, border=2, ss=4)
+        self.dot_b = make_flat_dot_sprite(YELLOW_D, radius=11, border=2, ss=4)
 
-        # Glow sprites (as uint8 RGBA numpy arrays for blazingly fast additive blit)
-        self.glow_alice_lg = np.array(make_radial_glow(88, ALICE_RGB, power=2.4, peak=0.52))
-        self.glow_alice_sm = np.array(make_radial_glow(34, ALICE_RGB, power=2.2, peak=0.72))
-        self.glow_bob_lg = np.array(make_radial_glow(88, BOB_RGB, power=2.4, peak=0.52))
-        self.glow_bob_sm = np.array(make_radial_glow(34, BOB_RGB, power=2.2, peak=0.72))
-        self.glow_meet_xl = np.array(make_radial_glow(190, MEET_GOLD, power=2.6, peak=0.82))
-        self.glow_meet_teal = np.array(make_radial_glow(135, MEET_TEAL, power=2.2, peak=0.65))
-        self.glow_red = np.array(make_radial_glow(70, WARN_RED, power=2.3, peak=0.45))
+        # Pre-build exact tree layout for each renewal block used in the run
+        self.block_trees: List[TreeLayout] = []
+        rem = run.meet_time
+        for drw in run.draws:
+            st_cnt = min(rem, run.block_len)
+            self.block_trees.append(
+                build_block_tree(drw.word_a, drw.word_b, st_cnt, run.pref_w, run.total_weight, run.block_len)
+            )
+            rem -= st_cnt
 
-        # Supersampled walker beacon icons
-        self.walker_a = make_walker_sprite(ALICE_RGB, ALICE_CORE, scale=3)
-        self.walker_b = make_walker_sprite(BOB_RGB, BOB_CORE, scale=3)
-
-        # Layout coordinates (designed at 1920x1080)
-        self.st_x0, self.st_y0 = 76, 372
-        self.st_x1, self.st_y1 = 1236, 932
-        self.plot_x0, self.plot_x1 = 162, 1188
-        self.plot_y0, self.plot_y1 = 426, 876   # y0 = top (t = T_max), y1 = bottom (t = 0)
-
-        self.line_y = 246  # 1D real line y (shares exact plot_x0..plot_x1 x-mapping!)
-
-        self.card_dna = (1276, 372, 1848, 632)
-        self.card_hist = (1276, 654, 1848, 932)
-
-        # Integer x domain (symmetric-ish padding of 1 unit on each side)
+        # Axis geometry (top band)
+        self.axis_x0 = 210.0
+        self.axis_x1 = 1710.0
+        self.axis_y = 228.0
         all_x = run.path_a + run.path_b
         self.xmin = min(all_x) - 1
         self.xmax = max(all_x) + 1
-        # Keep comfortable minimum width of 6 units so short runs look balanced
         while self.xmax - self.xmin < 6:
             self.xmin -= 1
             self.xmax += 1
 
-        # Space-time y domain [0, t_axis_max]
-        T = run.meet_time
-        if T <= 6:
-            self.t_axis_max = float(max(T + 1, 6))
-        elif T <= 12:
-            self.t_axis_max = float(T + 1)
-        else:
-            self.t_axis_max = float(T + 2)
+        # Tree viewport geometry (bottom band)
+        self.tree_x0 = 135.0
+        self.tree_x1 = 1785.0
+        self.tree_top = 428.0
+        self.tree_bot = 1002.0
+        self.tree_mid_y = 0.5 * (self.tree_top + self.tree_bot)
+        self.tree_h = self.tree_bot - self.tree_top
 
-        # Deterministic golden spark particles for rendezvous burst
-        prng = random.Random(run.seed * 997 + 17)
-        self.sparks = []
-        for i in range(28):
-            ang = (2.0 * math.pi * i / 28.0) + prng.uniform(-0.10, 0.10)
-            spd = prng.uniform(55.0, 210.0)
-            rad = prng.uniform(2.0, 4.8)
-            col = MEET_GOLD if i % 3 != 0 else (MEET_TEAL if i % 2 == 0 else (255, 255, 255))
-            self.sparks.append((ang, spd, rad, col))
+        # Horizontal soft fade mask on left/right edges when camera pans
+        fade_w = 115
+        ramp = np.ones((1, width, 1), dtype=np.float32)
+        edge_l = np.linspace(0.0, 1.0, fade_w, dtype=np.float32) ** 1.4
+        ramp[0, :fade_w, 0] = edge_l
+        ramp[0, width - fade_w:, 0] = edge_l[::-1]
+        self.horiz_mask = ramp
 
-        # Pre-render crisp Computer Modern math textures
-        self.tex_bounds_title = self.fonts.math_img(
-            r"$4.2501056 \;\leq\; R_{\mathrm{dir}} \;\leq\; R^s \;\leq\; 4.2527536$",
-            fontsize=15, color_hex="#E2E8F0", dpi=180
-        )
-        self.tex_mean_tag = self.fonts.math_img(
-            rf"$\mathbb{{E}}[T] = {run.expected_time:.4f}$",
-            fontsize=10, color_hex="#F7D354", dpi=165
-        )
-        self.tex_mean_small = self.fonts.math_img(
-            rf"$\mathbb{{E}}[T]={run.expected_time:.2f}$",
-            fontsize=9, color_hex="#F7D354", dpi=160
-        )
-        self.tex_dist_hdr = self.fonts.math_img(
-            r"$|x_B - x_A|$", fontsize=9, color_hex="#94A3B8", dpi=155
-        )
-        self.tex_footer_eq = self.fonts.math_img(
-            r"$4.250106 \leq R_{\mathrm{dir}} \leq R^s \leq 4.252754$",
-            fontsize=9, color_hex="#94A3B8", dpi=150
-        )
-        self.tex_hist_title = self.fonts.math_img(
-            r"$P(T = t)$", fontsize=11, color_hex="#EEF2F8", dpi=165
-        )
-        self.tex_setup_eq = self.fonts.math_img(
-            r"$x_A(0)=-1,\quad x_B(0)=+1,\quad d_0 = 2$",
-            fontsize=11, color_hex="#CBD5E1", dpi=165
-        )
+    def ax_x(self, x: float) -> float:
+        return self.axis_x0 + (x - self.xmin) / (self.xmax - self.xmin) * (self.axis_x1 - self.axis_x0)
 
-        # Build static pre-rendered card/panel frame layer? Fast enough to compose cleanly with fade-in.
-        self._prepare_hist_bars()
-
-    def _prepare_hist_bars(self) -> None:
-        T = self.run.meet_time
-        if self.hist_scale == "linear":
-            self.hist_tmax = max(14, min(self.run.block_len, T + 6))
-        else:
-            self.hist_tmax = max(self.run.block_len, T + 1)
-
-    def x_to_px(self, x: float) -> float:
-        return self.plot_x0 + (x - self.xmin) / (self.xmax - self.xmin) * (self.plot_x1 - self.plot_x0)
-
-    def t_to_py(self, t: float) -> float:
-        return self.plot_y1 - (t / self.t_axis_max) * (self.plot_y1 - self.plot_y0)
-
-    def interp_pos(self, path: List[int], sim_t: float) -> float:
+    def interp_world_x(self, path: List[int], sim_t: float) -> float:
         if sim_t <= 0.0:
             return float(path[0])
         T = len(path) - 1
         if sim_t >= T:
             return float(path[-1])
         k = int(math.floor(sim_t))
-        frac = sim_t - k
-        return path[k] * (1.0 - frac) + path[k + 1] * frac
-
-    def active_caption(self, wall_t: float, sim_t: float, active_step: int, has_met: bool) -> Tuple[str, Tuple[int, int, int], float]:
-        """Return (caption_text, rgb_color, alpha) for the 3b1b narrator strip."""
-        run = self.run
-        tl = self.tl
-        T = run.meet_time
-        d0 = run.draws[0]
-        ori_txt = f"({'+1' if d0.dir_a > 0 else '−1'}, {'+1' if d0.dir_b > 0 else '−1'})"
-        same_dir = (d0.dir_a == d0.dir_b)
-
-        if wall_t < tl.t_title_fade:
-            return "", TEXT_MAIN, 0.0
-        if wall_t < 4.35:
-            a = smooth((wall_t - tl.t_title_fade) / 0.45) * smooth((4.35 - wall_t) / 0.35)
-            return "Two identical agents start at distance 2 — same algorithm, no communication.", TEXT_MAIN, a
-        if wall_t < tl.t_setup_end:
-            a = smooth((wall_t - 4.25) / 0.40) * smooth((tl.t_setup_end - wall_t) / 0.30)
-            if same_dir:
-                dir_word = "Right" if d0.dir_a > 0 else "Left"
-                msg = f"Both independently flip {dir_word} {ori_txt} and draw a 27-step walk from 5,500 optimal blocks."
-            elif d0.dir_a == -1 and d0.dir_b == 1:
-                msg = f"Fair coin flips face them AWAY {ori_txt} — each independently draws a 27-step optimal walk."
-            else:
-                msg = f"Fair coin flips face them TOWARD each other {ori_txt} — they will meet on step 1!"
-            return msg, TEXT_MAIN, a
-
-        if has_met:
-            dt = wall_t - tl.t_meet
-            a = smooth(dt / 0.35)
-            surv = survival_prob(run, T)
-            if surv < 0.01:
-                odds = int(round(1.0 / max(surv, 1e-12)))
-                return f"Rendezvous at x = {run.meet_pos:+d}, t = {T}!   Only {surv*100:.3f}% of runs (~1 in {odds:,}) last this long.", MEET_GOLD, a
-            return f"Rendezvous at x = {run.meet_pos:+d}, t = {T} — right near the optimal mean E[T] = {run.expected_time:.4f}!", MEET_GOLD, a
-
-        k = max(1, min(active_step, T))
-        d_prev = run.dists[k - 1]
-        d_cur = run.dists[k]
-
-        if k == T:
-            return f"Step {k}: A moves {'right' if run.path_a[k] > run.path_a[k-1] else 'left'}, B moves {'left' if run.path_b[k] < run.path_b[k-1] else 'right'} — converging!", MEET_TEAL, 1.0
-
-        if T <= 8:
-            if same_dir and k <= d0.lcp:
-                return f"Step {k}: Both independently play the same move — still trapped at distance d = 2.", TEXT_SUB, 1.0
-            if d_cur > d_prev:
-                return f"Step {k}: Symmetry breaks the wrong way — distance widens to d = {d_cur}!", WARN_RED, 1.0
-            if d_cur < d_prev:
-                return f"Step {k}: Closing the gap back down to d = {d_cur}.", MEET_TEAL, 1.0
-            return f"Step {k}: Distance holds at d = {d_cur} as both explore the line.", TEXT_SUB, 1.0
-
-        # Rich narrative captions for long unlucky runs
-        if d_cur > d_prev:
-            wrong_idx = sum(1 for j in range(1, k + 1) if run.dists[j] > run.dists[j - 1])
-            if wrong_idx == 1:
-                return f"Step {k}: Symmetry FINALLY breaks… the WRONG way!  Distance jumps to d = {d_cur}.", WARN_RED, 1.0
-            return f"Step {k}: Another wrong-way divergence!  Pushed back out to d = {d_cur}.", WARN_RED, 1.0
-        if d_cur > 2 and d_prev > 2:
-            return f"Step {k}: Still marching in parallel at widened gap d = {d_cur}…", WARN_RED, 0.95
-        if d_prev > 2 and d_cur == 2:
-            return f"Step {k}: Pulling back together to d = 2 — one flip away from meeting.", MEET_TEAL, 1.0
-        if k > d0.lcp and d_cur == 2:
-            return f"Step {k}: Back in parallel at d = 2 — almost there…", TEXT_MAIN, 1.0
-        if k <= 4:
-            return f"Step {k}: Same coin flip {ori_txt} — independent walks happen to match (d = 2).", TEXT_SUB, 1.0
-        if k in (5, 6):
-            return f"Passing the average E[T] = {run.expected_time:.2f}… yet both still copy every single turn!", YELLOW_C, 1.0
-        if k <= 11:
-            return f"Step {k}: {k} identical moves in a row — chasing each other’s exact footprints (d = 2).", LOCK_PURPLE, 1.0
-        if k <= 14:
-            surv = survival_prob(run, k)
-            return f"Step {k}: Still mirrored in lockstep!  Only {surv*100:.2f}% of runs survive this far.", LOCK_PURPLE, 1.0
-        if k <= d0.lcp:
-            surv = survival_prob(run, k)
-            return f"Step {k}: {k} straight matching moves!  Survival drops to {surv*100:.3f}%.", (196, 154, 218), 1.0
-        return f"Step {k}: Distance d = {d_cur}.", TEXT_SUB, 1.0
-
-    # ------------------------------------------------------------------
-    # Title Card (0 .. t_title_fade)
-    # ------------------------------------------------------------------
-    def render_title_card(self, wall_t: float) -> Image.Image:
-        canvas = self.bg_base.copy()
-        W, H = self.W, self.H
-
-        # Subtle decorative converging worldlines drifting behind the title
-        p = ease_out_cubic(clamp(wall_t / 2.2))
-        y_mid = H * 0.50
-        pts_a = [(140, y_mid + 210), (380, y_mid + 125), (560, y_mid + 175), (780, y_mid + 50), (960, y_mid)]
-        pts_b = [(W - 140, y_mid - 210), (W - 380, y_mid - 125), (W - 560, y_mid - 175), (W - 780, y_mid - 50), (960, y_mid)]
-        for pts, rgb in [(pts_a, ALICE_RGB), (pts_b, BOB_RGB)]:
-            total_segs = len(pts) - 1
-            prog = p * total_segs
-            for i in range(total_segs):
-                seg_u = clamp(prog - i)
-                if seg_u <= 0:
-                    break
-                x1, y1 = pts[i]
-                x2 = x1 + (pts[i + 1][0] - x1) * seg_u
-                y2 = y1 + (pts[i + 1][1] - y1) * seg_u
-                draw_glow_capsule(canvas, x1, y1, x2, y2, rgb, width=2.0, glow_radius=18.0, glow_strength=0.22, alpha=0.28)
-        if p > 0.85:
-            g_a = smooth((p - 0.85) / 0.15) * 0.25
-            blend_sprite_add(canvas, self.glow_meet_teal, 960, y_mid, g_a)
-
-        im = Image.fromarray(canvas, mode="RGB")
-        draw = ImageDraw.Draw(im, "RGBA")
-
-        a_title = smooth(wall_t / 0.70)
-        dy_title = (1.0 - ease_out_cubic(clamp(wall_t / 0.75))) * 22.0
-        a_sub = smooth((wall_t - 0.35) / 0.65)
-        a_eq = smooth((wall_t - 0.70) / 0.65)
-        a_badge = smooth((wall_t - 1.00) / 0.60)
-
-        # Thin decorative gold/cyan gradient divider bar
-        bar_w = int(680 * ease_out_cubic(clamp((wall_t - 0.25) / 0.75)))
-        if bar_w > 4:
-            bx0 = W // 2 - bar_w // 2
-            bx1 = W // 2 + bar_w // 2
-            draw.line([(bx0, 488), (W // 2, 488)], fill=(*ALICE_RGB, int(210 * a_sub)), width=2)
-            draw.line([(W // 2, 488), (bx1, 488)], fill=(*BOB_RGB, int(210 * a_sub)), width=2)
-
-        # Main Serif Title
-        f_title = self.fonts.get("serif_b", 74)
-        f_sub = self.fonts.get("serif_i", 36)
-        f_sm = self.fonts.get("sans", 22)
-        f_badge = self.fonts.get("sans_b", 23)
-
-        draw.text((W // 2, 375 + dy_title), "Alpern’s Symmetric Rendezvous", font=f_title,
-                  fill=(*TEXT_MAIN, int(255 * a_title)), anchor="mm")
-        draw.text((W // 2, 444 + dy_title * 0.6), "on the Real Line", font=f_sub,
-                  fill=(*ALICE_RGB, int(235 * a_sub)), anchor="mm")
-
-        # Computer Modern certified interval equation
-        eq_im = self.tex_bounds_title
-        paste_rgba_alpha(im, eq_im, (W // 2 - eq_im.width // 2, 534), alpha=a_eq)
-
-        draw.text((W // 2, 606),
-                  f"Best Lean 4–Verified Strategy:  L = {self.run.block_len} renewal  ·  {self.run.num_blocks_in_support:,} optimal blocks  ·  17/4 = 4.25 disproved",
-                  font=f_sm, fill=(*TEXT_SUB, int(220 * a_eq)), anchor="mm")
-
-        # Run Badge Pill
-        if a_badge > 0.01:
-            is_long = self.run.meet_time >= 15
-            pill_col = WARN_RED if is_long else MEET_TEAL
-            pill_txt = f"{self.run_label}   ·   Random Seed = {self.run.seed}"
-            bbox = draw.textbbox((0, 0), pill_txt, font=f_badge)
-            pw = (bbox[2] - bbox[0]) + 64
-            ph = 56
-            px0, py0 = W // 2 - pw // 2, 678
-            draw.rounded_rectangle(
-                [px0, py0, px0 + pw, py0 + ph],
-                radius=28,
-                fill=(18, 25, 40, int(225 * a_badge)),
-                outline=(*pill_col, int(220 * a_badge)),
-                width=2,
-            )
-            draw.text((W // 2, py0 + ph // 2), pill_txt, font=f_badge,
-                      fill=(*pill_col, int(255 * a_badge)), anchor="mm")
-
-        return im
-
-    # ------------------------------------------------------------------
-    # Main Stage Frame
-    # ------------------------------------------------------------------
-    def render_stage(self, wall_t: float) -> Image.Image:
-        run = self.run
-        tl = self.tl
-        T = run.meet_time
-        W, H = self.W, self.H
-
-        canvas = self.bg_base.copy()
-
-        # Setup progress animations
-        st_in = smooth((wall_t - tl.t_title_end) / 0.85)
-        line_grow = ease_out_cubic(clamp((wall_t - 2.65) / 0.90))
-        players_pop = ease_out_back(clamp((wall_t - 3.15) / 0.65))
-        cards_in = smooth((wall_t - 3.40) / 0.75)
-        coin_pop = smooth((wall_t - 4.10) / 0.55)
-
-        sim_t, active_step, step_pulse, has_met = eval_sim_time(tl, wall_t)
-        xa = self.interp_pos(run.path_a, sim_t)
-        xb = self.interp_pos(run.path_b, sim_t)
-        dist_now = abs(xb - xa)
-        dist_int = int(round(dist_now))
-        t_completed = int(math.floor(sim_t + 1e-6))
-
-        # Which block are we displaying in the DNA card?
-        cur_blk_idx = min(len(run.draws) - 1, max(0, (max(1, active_step) - 1) // run.block_len))
-        draw_info = run.draws[cur_blk_idx]
-        step_in_blk = active_step - cur_blk_idx * run.block_len if active_step > 0 else 0
-
-        # --------------------------------------------------------------
-        # Layer 1 (PIL RGB + RGBA true alpha-blending): Cards, grids, axes, translucent ribbon
-        # --------------------------------------------------------------
-        im = Image.fromarray(canvas, mode="RGB")
-        dr = ImageDraw.Draw(im, "RGBA")
-
-        # Subtle background vertical alignment guides (connecting 1D line to space-time x-axis)
-        if st_in > 0.01:
-            for xi in range(self.xmin, self.xmax + 1):
-                px = self.x_to_px(xi)
-                is_zero = (xi == 0)
-                col = (54, 70, 98, int((92 if is_zero else 42) * st_in))
-                dr.line([(px, self.line_y + 10), (px, self.plot_y0)], fill=col, width=1)
-
-        # Space-time panel card
-        if st_in > 0.01:
-            dr.rounded_rectangle(
-                [self.st_x0, self.st_y0, self.st_x1, self.st_y1],
-                radius=18,
-                fill=(*CARD_BG[:3], int(CARD_BG[3] * st_in)),
-                outline=(*CARD_BORDER[:3], int(CARD_BORDER[3] * st_in)),
-                width=2,
-            )
-            # Panel title
-            dr.text((self.st_x0 + 26, self.st_y0 + 24), "Space–Time Worldlines",
-                    font=self.fonts.get("serif_b", 23), fill=(*TEXT_MAIN, int(245 * st_in)), anchor="lm")
-            dr.text((self.st_x0 + 278, self.st_y0 + 25), "x-axis aligned with live line above",
-                    font=self.fonts.get("sans", 15), fill=(*TEXT_DIM, int(220 * st_in)), anchor="lm")
-
-            # Legend top-right of space-time card
-            lx = self.st_x1 - 310
-            ly = self.st_y0 + 24
-            for col_l, lbl, dx_off in [(ALICE_RGB, "Alice (A)", 0), (BOB_RGB, "Bob (B)", 112), (WARN_RED, "d = 4 split", 208)]:
-                if lbl == "d = 4 split" and max(run.dists) <= 2:
-                    continue
-                dr.ellipse([lx + dx_off, ly - 5, lx + dx_off + 10, ly + 5], fill=(*col_l, int(240 * st_in)))
-                dr.text((lx + dx_off + 16, ly), lbl, font=self.fonts.get("sans", 14),
-                        fill=(*TEXT_SUB, int(230 * st_in)), anchor="lm")
-
-            # Interior plot background
-            dr.rectangle([self.plot_x0, self.plot_y0, self.plot_x1, self.plot_y1],
-                         fill=(10, 14, 24, int(190 * st_in)))
-
-            # Vertical x-gridlines
-            for xi in range(self.xmin, self.xmax + 1):
-                px = self.x_to_px(xi)
-                is_zero = (xi == 0)
-                gcol = (58, 74, 104, int(130 * st_in)) if is_zero else (30, 40, 60, int(115 * st_in))
-                dr.line([(px, self.plot_y0), (px, self.plot_y1)], fill=gcol, width=2 if is_zero else 1)
-                lbl = "0" if xi == 0 else f"{xi:+d}"
-                dr.text((px, self.plot_y1 + 18), lbl, font=self.fonts.get("serif", 18),
-                        fill=(*(TEXT_MAIN if is_zero else TEXT_SUB), int(230 * st_in)), anchor="mm")
-
-            # Horizontal t-gridlines
-            t_step = 1 if self.t_axis_max <= 8 else (2 if self.t_axis_max <= 16 else 4)
-            ti = 0
-            while ti <= int(self.t_axis_max):
-                py = self.t_to_py(ti)
-                dr.line([(self.plot_x0, py), (self.plot_x1, py)],
-                        fill=(30, 40, 60, int(115 * st_in)), width=1)
-                dr.text((self.plot_x0 - 16, py), str(ti), font=self.fonts.get("serif", 18),
-                        fill=(*TEXT_SUB, int(225 * st_in)), anchor="rm")
-                ti += t_step
-
-            # Axis borders
-            dr.line([(self.plot_x0, self.plot_y1), (self.plot_x1, self.plot_y1)],
-                    fill=(*AXIS_COLOR, int(215 * st_in)), width=2)
-            dr.line([(self.plot_x0, self.plot_y0), (self.plot_x0, self.plot_y1)],
-                    fill=(*AXIS_COLOR, int(215 * st_in)), width=2)
-
-            # Axis titles
-            dr.text(((self.plot_x0 + self.plot_x1) / 2, self.plot_y1 + 42), "position  x",
-                    font=self.fonts.get("serif_i", 20), fill=(*TEXT_SUB, int(220 * st_in)), anchor="mm")
-            dr.text((self.st_x0 + 34, (self.plot_y0 + self.plot_y1) / 2), "t",
-                    font=self.fonts.get("serif_i", 25), fill=(*TEXT_SUB, int(230 * st_in)), anchor="mm")
-
-            # Horizontal gold dashed reference line at E[T] = 4.2528!
-            py_mean = self.t_to_py(run.expected_time)
-            if self.plot_y0 < py_mean < self.plot_y1:
-                x_cur = self.plot_x0
-                while x_cur < self.plot_x1:
-                    dr.line([(x_cur, py_mean), (min(x_cur + 10, self.plot_x1), py_mean)],
-                            fill=(*YELLOW_C, int(175 * st_in)), width=2)
-                    x_cur += 18
-                # Compact tag on right inside plot
-                tm = self.tex_mean_tag
-                tx = int(self.plot_x1 - tm.width - 12)
-                ty = int(py_mean - tm.height - 6)
-                dr.rounded_rectangle([tx - 7, ty - 4, tx + tm.width + 7, ty + tm.height + 4],
-                                     radius=6, fill=(14, 18, 28, int(215 * st_in)),
-                                     outline=(*YELLOW_C, int(140 * st_in)), width=1)
-                paste_rgba_alpha(im, tm, (tx, ty), alpha=st_in)
-
-            # Renewal boundary line at t = L if run spans > 1 block
-            if T > run.block_len:
-                for b in range(1, (T - 1) // run.block_len + 1):
-                    py_b = self.t_to_py(b * run.block_len)
-                    if self.plot_y0 < py_b < self.plot_y1:
-                        dr.line([(self.plot_x0, py_b), (self.plot_x1, py_b)],
-                                fill=(*MEET_TEAL, int(170 * st_in)), width=2)
-                        dr.text((self.plot_x0 + 10, py_b - 12), f"Renewal Block {b + 1} (d = 2 preserved)",
-                                font=self.fonts.get("sans_b", 13), fill=(*MEET_TEAL, int(210 * st_in)), anchor="lm")
-
-            # Translucent distance ribbon between Alice & Bob worldlines!
-            if sim_t > 0.0:
-                full_k = int(math.floor(sim_t))
-                for k in range(min(full_k + 1, T)):
-                    u0 = float(k)
-                    u1 = min(sim_t, float(k + 1))
-                    if u1 <= u0:
-                        break
-                    frac = u1 - u0
-                    ax0 = self.x_to_px(run.path_a[k])
-                    bx0 = self.x_to_px(run.path_b[k])
-                    ax1 = self.x_to_px(run.path_a[k] + (run.path_a[k + 1] - run.path_a[k]) * frac)
-                    bx1 = self.x_to_px(run.path_b[k] + (run.path_b[k + 1] - run.path_b[k]) * frac)
-                    y0 = self.t_to_py(u0)
-                    y1 = self.t_to_py(u1)
-
-                    d_seg = max(run.dists[k], run.dists[k + 1])
-                    if run.dists[k + 1] == 0:
-                        rcol = (*MEET_TEAL, 68)
-                    elif d_seg >= 4:
-                        rcol = (*WARN_RED, 76)
-                    else:
-                        rcol = (*LOCK_PURPLE, 56)
-                    dr.polygon([(ax0, y0), (bx0, y0), (bx1, y1), (ax1, y1)], fill=rcol)
-
-            # Subtle horizontal present-time scanline in plot
-            if sim_t > 0.0 and not has_met:
-                py_now = self.t_to_py(sim_t)
-                dr.line([(self.plot_x0, py_now), (self.plot_x1, py_now)],
-                        fill=(220, 232, 250, 56), width=1)
-
-            # Vertical dotted tracking rays from 1D line down to worldline tips
-            # (skipping across the Space-Time card header band so text stays pristine)
-            if players_pop > 0.3:
-                ray_a = clamp((players_pop - 0.3) / 0.7) * (0.52 if not has_met else 0.30)
-                py_tip = self.t_to_py(sim_t)
-                for px_val, rrgb in [(self.x_to_px(xa), ALICE_RGB), (self.x_to_px(xb), BOB_RGB)]:
-                    for seg_y0, seg_y1 in [(self.line_y + 14, self.st_y0 - 4), (self.plot_y0 + 2, py_tip - 4)]:
-                        yy_cur = seg_y0
-                        while yy_cur < seg_y1:
-                            dr.line([(px_val, yy_cur), (px_val, min(yy_cur + 5, seg_y1))],
-                                    fill=(*rrgb, int(195 * ray_a)), width=2)
-                            yy_cur += 12
-
-        # --------------------------------------------------------------
-        # Visited-ground highlight strips on the 1D number line
-        # --------------------------------------------------------------
-        if sim_t > 0.01:
-            vis_a_min = min(run.path_a[:t_completed + 1] + [xa])
-            vis_a_max = max(run.path_a[:t_completed + 1] + [xa])
-            vis_b_min = min(run.path_b[:t_completed + 1] + [xb])
-            vis_b_max = max(run.path_b[:t_completed + 1] + [xb])
-            dr.rounded_rectangle(
-                [self.x_to_px(vis_a_min), self.line_y - 9, self.x_to_px(vis_a_max), self.line_y - 3],
-                radius=3, fill=(*ALICE_RGB, 92)
-            )
-            dr.rounded_rectangle(
-                [self.x_to_px(vis_b_min), self.line_y + 3, self.x_to_px(vis_b_max), self.line_y + 9],
-                radius=3, fill=(*BOB_RGB, 92)
-            )
-
-        # 1D Number Line axis & ticks
-        if line_grow > 0.01:
-            mid_x = (self.plot_x0 + self.plot_x1) * 0.5
-            half_span = (self.plot_x1 - self.plot_x0) * 0.5 + 36
-            lx0 = mid_x - half_span * line_grow
-            lx1 = mid_x + half_span * line_grow
-            dr.line([(lx0, self.line_y), (lx1, self.line_y)], fill=(176, 194, 222, 230), width=3)
-            # Subtle end arrowheads
-            if line_grow > 0.85:
-                aa = int(220 * clamp((line_grow - 0.85) / 0.15))
-                dr.polygon([(lx0 - 8, self.line_y), (lx0 + 6, self.line_y - 6), (lx0 + 6, self.line_y + 6)],
-                           fill=(176, 194, 222, aa))
-                dr.polygon([(lx1 + 8, self.line_y), (lx1 - 6, self.line_y - 6), (lx1 - 6, self.line_y + 6)],
-                           fill=(176, 194, 222, aa))
-            for xi in range(self.xmin, self.xmax + 1):
-                px = self.x_to_px(xi)
-                if lx0 + 8 <= px <= lx1 - 8:
-                    is_zero = (xi == 0)
-                    th = 13 if is_zero else 9
-                    dr.line([(px, self.line_y - th), (px, self.line_y + th)],
-                            fill=(*(TEXT_MAIN if is_zero else AXIS_COLOR), 235), width=3 if is_zero else 2)
-                    lbl = "0" if is_zero else f"{xi:+d}"
-                    dr.text((px, self.line_y + 28), lbl,
-                            font=self.fonts.get("serif_b" if is_zero else "serif", 21 if is_zero else 19),
-                            fill=(*(TEXT_MAIN if is_zero else TEXT_SUB), 240), anchor="mm")
-
-            # Subtle hollow origin-start rings at x_A(0) = -1 and x_B(0) = +1
-            if players_pop > 0.2:
-                oa = int(175 * clamp(players_pop))
-                for sx, scol, letter in [(-1, ALICE_RGB, "A"), (1, BOB_RGB, "B")]:
-                    spx = self.x_to_px(sx)
-                    dr.ellipse([spx - 7, self.line_y - 7, spx + 7, self.line_y + 7],
-                               outline=(*scol, oa), width=2)
-                    dr.text((spx - 3, self.line_y + 49), letter, font=self.fonts.get("serif_i", 14),
-                            fill=(*scol, int(oa * 0.90)), anchor="mm")
-                    dr.text((spx + 5, self.line_y + 53), "0", font=self.fonts.get("serif", 10),
-                            fill=(*scol, int(oa * 0.90)), anchor="mm")
-
-        # --------------------------------------------------------------
-        # Dynamic Distance Bracket above the 1D walkers
-        # --------------------------------------------------------------
-        if players_pop > 0.45 and not has_met:
-            ba = clamp((players_pop - 0.45) / 0.55)
-            pxa = self.x_to_px(xa)
-            pxb = self.x_to_px(xb)
-            left_x, right_x = min(pxa, pxb), max(pxa, pxb)
-            if right_x - left_x > 26:
-                by = self.line_y - 112
-                if dist_now > 2.35:
-                    bcol = WARN_RED
-                elif dist_now < 1.65:
-                    bcol = MEET_TEAL
-                else:
-                    bcol = LOCK_PURPLE if (sim_t >= 2.0 and draw_info.dir_a == draw_info.dir_b) else (162, 180, 210)
-                col_a = (*bcol, int(225 * ba))
-                dr.line([(left_x, by + 10), (left_x, by), (right_x, by), (right_x, by + 10)], fill=col_a, width=2)
-                d_label = f"d = {dist_int}" if abs(dist_now - dist_int) < 0.08 else f"d = {dist_now:.1f}"
-                if dist_now > 3.5:
-                    d_label += "  (wrong way!)"
-                bf = self.fonts.get("sans_b", 16)
-                bb = dr.textbbox((0, 0), d_label, font=bf)
-                bw = (bb[2] - bb[0]) + 22
-                mx = 0.5 * (left_x + right_x)
-                dr.rounded_rectangle([mx - bw / 2, by - 14, mx + bw / 2, by + 12],
-                                     radius=11, fill=(13, 18, 30, int(235 * ba)), outline=col_a, width=2)
-                dr.text((mx, by - 1), d_label, font=bf, fill=(*bcol, int(255 * ba)), anchor="mm")
-
-        # --------------------------------------------------------------
-        # Right Panel Cards: Upper Rules/Summary Card + DNA Card + Histogram Card
-        # --------------------------------------------------------------
-        if cards_in > 0.01:
-            outro_blend = smooth((wall_t - tl.t_outro_start) / 0.55) if (has_met and wall_t >= tl.t_outro_start) else 0.0
-            if outro_blend < 0.995:
-                self._draw_rules_card(im, dr, cards_in * (1.0 - outro_blend))
-            if outro_blend > 0.005:
-                self._draw_summary_overlay(im, dr, cards_in * outro_blend)
-            self._draw_dna_card(im, dr, draw_info, step_in_blk, has_met, cards_in, coin_pop, cur_blk_idx)
-            self._draw_hist_card(im, dr, sim_t, t_completed, has_met, cards_in)
-
-        # --------------------------------------------------------------
-        # Top Header Band & Live Telemetry Pills
-        # --------------------------------------------------------------
-        self._draw_header(im, dr, sim_t, dist_now, step_pulse, has_met, st_in)
-
-        # --------------------------------------------------------------
-        # Narrator Caption Strip (between 1D line and Space-Time panel)
-        # --------------------------------------------------------------
-        cap_txt, cap_col, cap_a = self.active_caption(wall_t, sim_t, active_step, has_met)
-        if cap_txt and cap_a > 0.01:
-            cf = self.fonts.get("serif_i", 24)
-            cbb = dr.textbbox((0, 0), cap_txt, font=cf)
-            cw = (cbb[2] - cbb[0]) + 44
-            cx_cap = 0.5 * (self.st_x0 + self.st_x1)
-            cy_cap = 335
-            dr.rounded_rectangle([cx_cap - cw / 2, cy_cap - 21, cx_cap + cw / 2, cy_cap + 21],
-                                 radius=16, fill=(14, 19, 32, int(205 * cap_a)),
-                                 outline=(*cap_col, int(95 * cap_a)), width=1)
-            dr.text((cx_cap, cy_cap), cap_txt, font=cf, fill=(*cap_col, int(250 * cap_a)), anchor="mm")
-
-        # --------------------------------------------------------------
-        # Bottom Progress Bar & Citation Footer
-        # --------------------------------------------------------------
-        self._draw_footer(im, dr, sim_t, has_met, st_in)
-
-        # --------------------------------------------------------------
-        # Layer 2 (NumPy SDF): Razor-Sharp Glowing Neon Worldlines & Halos
-        # --------------------------------------------------------------
-        rgb_buf = np.array(im.convert("RGB"), dtype=np.uint8)
-
-        if st_in > 0.01 and sim_t > 0.0:
-            full_k = int(math.floor(sim_t))
-            # Draw Alice & Bob worldlines
-            for path, p_rgb, p_core in [(run.path_a, ALICE_RGB, ALICE_CORE), (run.path_b, BOB_RGB, BOB_CORE)]:
-                for k in range(min(full_k + 1, T)):
-                    u0 = float(k)
-                    u1 = min(sim_t, float(k + 1))
-                    if u1 <= u0:
-                        break
-                    frac = u1 - u0
-                    sx1 = self.x_to_px(path[k])
-                    sy1 = self.t_to_py(u0)
-                    sx2 = self.x_to_px(path[k] + (path[k + 1] - path[k]) * frac)
-                    sy2 = self.t_to_py(u1)
-                    lw = 3.6 if T <= 10 else 3.0
-                    draw_glow_capsule(rgb_buf, sx1, sy1, sx2, sy2, p_rgb, core_rgb=p_core,
-                                      width=lw, glow_radius=12.0, glow_strength=0.40, alpha=st_in)
-
-            # Small luminous integer nodes along traced worldlines
-            node_r = 4.6 if T <= 10 else 3.5
-            for k in range(0, min(t_completed + 1, T)):
-                py_k = self.t_to_py(k)
-                draw_aa_circle(rgb_buf, self.x_to_px(run.path_a[k]), py_k, node_r, ALICE_CORE, alpha=0.88 * st_in)
-                draw_aa_circle(rgb_buf, self.x_to_px(run.path_b[k]), py_k, node_r, BOB_CORE, alpha=0.88 * st_in)
-                # Subtle coral flare on wrong-way divergence vertices
-                if k >= 1 and run.dists[k] > run.dists[k - 1]:
-                    draw_aa_circle(rgb_buf, self.x_to_px(run.path_a[k]), py_k, node_r + 5.0, WARN_RED, alpha=0.72, ring_width=2.0)
-                    draw_aa_circle(rgb_buf, self.x_to_px(run.path_b[k]), py_k, node_r + 5.0, WARN_RED, alpha=0.72, ring_width=2.0)
-
-        # Worldline active moving tips
-        if players_pop > 0.1:
-            tip_a = clamp(players_pop)
-            py_now = self.t_to_py(sim_t)
-            pxa = self.x_to_px(xa)
-            pxb = self.x_to_px(xb)
-            if not has_met:
-                blend_sprite_add(rgb_buf, self.glow_alice_sm, pxa, py_now, 0.78 * tip_a)
-                blend_sprite_add(rgb_buf, self.glow_bob_sm, pxb, py_now, 0.78 * tip_a)
-                draw_aa_circle(rgb_buf, pxa, py_now, 6.2, ALICE_RGB, alpha=tip_a)
-                draw_aa_circle(rgb_buf, pxa, py_now, 3.0, ALICE_CORE, alpha=tip_a)
-                draw_aa_circle(rgb_buf, pxb, py_now, 6.2, BOB_RGB, alpha=tip_a)
-                draw_aa_circle(rgb_buf, pxb, py_now, 3.0, BOB_CORE, alpha=tip_a)
-
-            # Soft glowing radial pools behind the 1D line walkers
-            if dist_now > 3.5 and not has_met:
-                blend_sprite_add(rgb_buf, self.glow_red, 0.5 * (pxa + pxb), self.line_y - 36, 0.25)
-            blend_sprite_add(rgb_buf, self.glow_alice_lg, pxa, self.line_y - 38, 0.65 * tip_a)
-            blend_sprite_add(rgb_buf, self.glow_bob_lg, pxb, self.line_y - 38, 0.65 * tip_a)
-            # Crisp dot on number line directly under feet
-            draw_aa_circle(rgb_buf, pxa, self.line_y, 6.5 * tip_a, ALICE_RGB, alpha=0.95)
-            draw_aa_circle(rgb_buf, pxa, self.line_y, 3.0 * tip_a, ALICE_CORE, alpha=0.95)
-            draw_aa_circle(rgb_buf, pxb, self.line_y, 6.5 * tip_a, BOB_RGB, alpha=0.95)
-            draw_aa_circle(rgb_buf, pxb, self.line_y, 3.0 * tip_a, BOB_CORE, alpha=0.95)
-
-        # Rendezvous starburst, expanding shockwaves & sparkles!
-        if has_met:
-            dt = wall_t - tl.t_meet
-            mpx = self.x_to_px(run.meet_pos)
-            mpy_line = self.line_y - 36
-            mpy_plot = self.t_to_py(T)
-
-            flash = math.exp(-dt * 2.2)
-            sustain = 0.42 + 0.12 * math.sin(dt * 3.8)
-            blend_sprite_add(rgb_buf, self.glow_meet_xl, mpx, mpy_line, 0.45 + 0.70 * flash)
-            blend_sprite_add(rgb_buf, self.glow_meet_teal, mpx, mpy_line, sustain)
-            blend_sprite_add(rgb_buf, self.glow_meet_teal, mpx, mpy_plot, 0.55 + 0.50 * flash)
-
-            # Expanding shockwave rings on both the 1D line and space-time intersection!
-            for r_off, r_col, max_r in [(0.0, MEET_GOLD, 165.0), (0.18, MEET_TEAL, 145.0), (0.42, (255, 255, 255), 115.0)]:
-                u = (dt - r_off) / 1.35
-                if 0.0 < u < 1.0:
-                    rad = 10.0 + ease_out_cubic(u) * max_r
-                    ra = (1.0 - u) ** 1.6 * 0.92
-                    draw_aa_circle(rgb_buf, mpx, mpy_line, rad, r_col, alpha=ra, ring_width=3.2 * (1.0 - 0.5 * u), additive=True)
-                    draw_aa_circle(rgb_buf, mpx, mpy_plot, rad * 0.58, r_col, alpha=ra * 0.9, ring_width=2.6 * (1.0 - 0.5 * u), additive=True)
-
-            # Radiant sparkles flying outward around the 1D meeting point
-            if dt < 2.2:
-                su = dt / 2.2
-                drag = ease_out_cubic(clamp(dt / 1.15))
-                sa = (1.0 - su) ** 1.7
-                for ang, spd, srad, scol in self.sparks:
-                    sx = mpx + math.cos(ang) * spd * drag
-                    sy = mpy_line + math.sin(ang) * spd * 0.62 * drag
-                    draw_aa_circle(rgb_buf, sx, sy, srad * (1.0 - 0.45 * su), scol, alpha=sa, additive=True)
-
-            # Glowing gold-teal meeting point marker on space-time diagram
-            draw_aa_circle(rgb_buf, mpx, mpy_plot, 11.0, MEET_TEAL, alpha=0.95)
-            draw_aa_circle(rgb_buf, mpx, mpy_plot, 6.5, MEET_GOLD, alpha=1.0)
-            draw_aa_circle(rgb_buf, mpx, mpy_plot, 3.0, (255, 255, 255), alpha=1.0)
-
-        # --------------------------------------------------------------
-        # Layer 3 (PIL RGB + RGBA true alpha-blending): Stylized Walkers, Chevrons, Meet Tag
-        # --------------------------------------------------------------
-        final_im = Image.fromarray(rgb_buf, mode="RGB")
-        fdr = ImageDraw.Draw(final_im, "RGBA")
-
-        if players_pop > 0.02:
-            sc = max(0.05, players_pop * 0.80)
-            pxa = self.x_to_px(xa)
-            pxb = self.x_to_px(xb)
-            # When they meet, offset icons by +-14 px side-by-side so both are warmly visible together!
-            if has_met:
-                sep = 17.0 * smooth((wall_t - tl.t_meet) / 0.35)
-                draw_xa, draw_xb = pxa - sep, pxb + sep
-            else:
-                draw_xa, draw_xb = pxa, pxb
-
-            for wx, sprite, lbl, col, path_ref, init_dir in [
-                (draw_xa, self.walker_a, "A", ALICE_RGB, run.path_a, draw_info.dir_a),
-                (draw_xb, self.walker_b, "B", BOB_RGB, run.path_b, draw_info.dir_b),
-            ]:
-                nw = max(4, int(round(sprite.width * sc)))
-                nh = max(4, int(round(sprite.height * sc)))
-                sp_s = sprite.resize((nw, nh), Image.Resampling.LANCZOS) if abs(sc - 1.0) > 0.01 else sprite
-                bob_y = 0.0
-                if not has_met and sim_t > 0.0 and active_step > 0:
-                    # Subtle bouncy walking stride while gliding between integers
-                    frac = sim_t - math.floor(sim_t)
-                    bob_y = -4.0 * math.sin(math.pi * frac)
-                elif has_met:
-                    dt = wall_t - tl.t_meet
-                    bob_y = -8.0 * math.exp(-dt * 3.5) * abs(math.sin(dt * 9.0))
-                paste_rgba_alpha(final_im, sp_s, (int(round(wx - nw / 2)), int(round(self.line_y - nh - 5 + bob_y))))
-
-                # Crisp label badge inside/above
-                fdr.text((wx, self.line_y - nh - 16 + bob_y), lbl,
-                         font=self.fonts.get("serif_b", 21), fill=(*col, 255), anchor="mm")
-
-                # Live directional velocity chevron during coin-flip & walk
-                if not has_met and coin_pop > 0.1:
-                    if active_step > 0 and active_step <= T:
-                        cur_dir = 1 if path_ref[active_step] > path_ref[active_step - 1] else -1
-                    else:
-                        cur_dir = init_dir
-                    cx_arr = wx + cur_dir * (nw * 0.5 + 11)
-                    cy_arr = self.line_y - nh * 0.52 + bob_y
-                    ca = int(230 * coin_pop)
-                    if cur_dir > 0:
-                        fdr.polygon([(cx_arr + 9, cy_arr), (cx_arr - 4, cy_arr - 7), (cx_arr - 4, cy_arr + 7)],
-                                    fill=(*col, ca))
-                    else:
-                        fdr.polygon([(cx_arr - 9, cy_arr), (cx_arr + 4, cy_arr - 7), (cx_arr + 4, cy_arr + 7)],
-                                    fill=(*col, ca))
-
-        # Meeting point callout tag on space-time diagram
-        if has_met:
-            dt = wall_t - tl.t_meet
-            ta = smooth(dt / 0.45)
-            mpx = self.x_to_px(run.meet_pos)
-            mpy = self.t_to_py(T)
-            tag_txt = f"Meet ({run.meet_pos:+d}, t={T})"
-            tf = self.fonts.get("sans_b", 16)
-            tbb = fdr.textbbox((0, 0), tag_txt, font=tf)
-            tw = (tbb[2] - tbb[0]) + 22
-            # Place right or left inside plot so it never clips
-            tx = mpx + 18 if (mpx + 18 + tw < self.plot_x1 - 8) else (mpx - 18 - tw)
-            ty = max(self.plot_y0 + 10, mpy - 16)
-            fdr.rounded_rectangle([tx, ty, tx + tw, ty + 30], radius=9,
-                                  fill=(14, 24, 30, int(235 * ta)),
-                                  outline=(*MEET_GOLD, int(235 * ta)), width=2)
-            fdr.text((tx + tw / 2, ty + 15), tag_txt, font=tf, fill=(*MEET_GOLD, int(255 * ta)), anchor="mm")
-
-        return final_im
-
-    def _draw_header(
-        self, im: Image.Image, dr: ImageDraw.ImageDraw,
-        sim_t: float, dist_now: float, step_pulse: float, has_met: bool, alpha: float
-    ) -> None:
-        if alpha <= 0.01:
-            return
-        run = self.run
-        a = int(255 * alpha)
-
-        # Left Title + Subtitle
-        dr.text((76, 42), "Alpern’s Symmetric Rendezvous", font=self.fonts.get("serif_b", 35),
-                fill=(*TEXT_MAIN, a), anchor="lm")
-        is_long = run.meet_time >= 15
-        badge_col = WARN_RED if is_long else MEET_TEAL
-        sub_l = f"Optimal L = {run.block_len} Strategy   ·   "
-        dr.text((78, 79), sub_l, font=self.fonts.get("sans", 18), fill=(*TEXT_SUB, int(225 * alpha)), anchor="lm")
-        w_sub = dr.textlength(sub_l, font=self.fonts.get("sans", 18))
-        dr.text((78 + w_sub, 79), f"{self.run_label}  (seed = {run.seed})",
-                font=self.fonts.get("sans_b", 18), fill=(*badge_col, a), anchor="lm")
-
-        # Subtle header underline
-        dr.line([(76, 104), (1848, 104)], fill=(45, 58, 86, int(150 * alpha)), width=1)
-
-        # Right Telemetry Pill 1: Time t
-        p1 = (1390, 22, 1598, 90)
-        border_t = MEET_GOLD if has_met else (tuple(int(c + (255 - c) * 0.25 * step_pulse) for c in ALICE_RGB))
-        dr.rounded_rectangle(p1, radius=14, fill=(16, 22, 36, int(235 * alpha)),
-                             outline=(*border_t, int(185 * alpha)), width=2)
-        dr.text((1412, 40), "STEP  t", font=self.fonts.get("sans_b", 12), fill=(*TEXT_DIM, a), anchor="lm")
-        t_disp = f"{run.meet_time}" if has_met else f"{sim_t:.1f}"
-        dr.text((1494, 64), f"t = {t_disp}", font=self.fonts.get("mono_b", 26),
-                fill=(*(MEET_GOLD if has_met else TEXT_MAIN), a), anchor="mm")
-
-        # Right Telemetry Pill 2: Distance d = |x_B - x_A|
-        p2 = (1620, 22, 1848, 90)
-        if has_met:
-            dcol, dtxt = MEET_TEAL, "d = 0  MET!"
-        elif dist_now > 2.35:
-            dcol, dtxt = WARN_RED, f"d = {dist_now:.1f}" if abs(dist_now - round(dist_now)) > 0.08 else f"d = {int(round(dist_now))}"
+        return lerp(float(path[k]), float(path[k + 1]), sim_t - k)
+
+    def camera_params(self, tree: TreeLayout, blk_t: float, steps_in_blk: int, word_a: str, word_b: str) -> Tuple[float, float, float, float]:
+        """Return (cam_t_left, cam_t_span, cam_y_center, cam_y_span)."""
+        if tree.is_static:
+            return -0.22, 6.48, tree.y_full_center, tree.y_full_span
+
+        t_span = 6.45
+        max_left = max(-0.20, steps_in_blk - t_span + 0.42)
+
+        # Stay gracefully settled on opening tree t = 0..6 until blk_t crosses 2.8, then glide!
+        if blk_t <= 2.8:
+            t_left = -0.20
         else:
-            dcol = LOCK_PURPLE if (sim_t >= 2.0 and run.draws[0].dir_a == run.draws[0].dir_b) else TEXT_MAIN
-            dtxt = f"d = {dist_now:.1f}" if abs(dist_now - round(dist_now)) > 0.08 else f"d = {int(round(dist_now))}"
-        dr.rounded_rectangle(p2, radius=14, fill=(16, 22, 36, int(235 * alpha)),
-                             outline=(*dcol, int(205 * alpha)), width=2)
-        dr.text((1640, 40), "DISTANCE", font=self.fonts.get("sans_b", 12), fill=(*TEXT_DIM, a), anchor="lm")
-        paste_rgba_alpha(im, self.tex_dist_hdr, (1724, 31), alpha=alpha * 0.85)
-        dr.text((1734, 65), dtxt, font=self.fonts.get("mono_b", 25), fill=(*dcol, a), anchor="mm")
+            raw_left = blk_t - 3.00
+            blend = smooth((blk_t - 2.8) / 2.2)
+            t_left = lerp(-0.20, min(raw_left, max_left), blend)
 
-    def _draw_dna_card(
-        self, im: Image.Image, dr: ImageDraw.ImageDraw,
-        info: BlockDraw, step_in_blk: int, has_met: bool,
-        alpha: float, coin_pop: float, blk_idx: int
-    ) -> None:
-        x0, y0, x1, y1 = self.card_dna
-        a = int(255 * alpha)
-        dr.rounded_rectangle([x0, y0, x1, y1], radius=18,
-                             fill=(*CARD_BG[:3], int(CARD_BG[3] * alpha)),
-                             outline=(*CARD_BORDER[:3], int(CARD_BORDER[3] * alpha)), width=2)
-        title = "Drawn Strategy Blocks" if blk_idx == 0 else f"Renewal Block #{blk_idx + 1}"
-        dr.text((x0 + 24, y0 + 26), title, font=self.fonts.get("serif_b", 22), fill=(*TEXT_MAIN, a), anchor="lm")
-        dr.text((x1 - 22, y0 + 27), f"i.i.d. from {self.run.num_blocks_in_support:,} words",
-                font=self.fonts.get("sans", 14), fill=(*TEXT_DIM, a), anchor="rm")
+        # Smooth vertical camera tracking toward active midpoint of A & B
+        k0 = min(steps_in_blk, int(math.floor(blk_t)))
+        k1 = min(steps_in_blk, k0 + 1)
+        fr = blk_t - math.floor(blk_t) if k1 > k0 else 0.0
+        ya = lerp(tree.nodes[word_a[:k0]].y, tree.nodes[word_a[:k1]].y, fr)
+        yb = lerp(tree.nodes[word_b[:k0]].y, tree.nodes[word_b[:k1]].y, fr)
+        mid_ab = 0.5 * (ya + yb)
+        v_blend = smooth((blk_t - 2.8) / 2.6)
+        cam_y = lerp(tree.y_full_center, mid_ab, v_blend)
 
-        # Two coin-flip & block metadata rows
-        ca = alpha * max(0.15, coin_pop)
-        for row_y, name, col, d_val, b_idx, prob in [
-            (y0 + 70, "Alice (A)", ALICE_RGB, info.dir_a, info.idx_a, info.prob_a),
-            (y0 + 108, "Bob   (B)", BOB_RGB, info.dir_b, info.idx_b, info.prob_b),
-        ]:
-            dr.ellipse([x0 + 24, row_y - 6, x0 + 36, row_y + 6], fill=(*col, int(245 * ca)))
-            dr.text((x0 + 46, row_y), name, font=self.fonts.get("mono_b", 16), fill=(*col, int(250 * ca)), anchor="lm")
-            dir_lbl = "δ = +1  →" if d_val > 0 else "δ = −1  ←"
-            dr.rounded_rectangle([x0 + 160, row_y - 13, x0 + 266, row_y + 13], radius=8,
-                                 fill=(24, 33, 52, int(235 * ca)), outline=(*col, int(170 * ca)), width=1)
-            dr.text((x0 + 213, row_y), dir_lbl, font=self.fonts.get("sans_b", 14), fill=(*TEXT_MAIN, int(245 * ca)), anchor="mm")
-            dr.text((x0 + 282, row_y), f"Block #{b_idx:,}   (p = {prob*100:.4f}%)",
-                    font=self.fonts.get("sans", 14), fill=(*TEXT_SUB, int(225 * ca)), anchor="lm")
+        # Slightly wider vertical span when A & B are split apart so all siblings breathe
+        sep_ab = abs(ya - yb)
+        y_span_active = max(4.35, sep_ab + 2.75)
+        y_span = lerp(tree.y_full_span, y_span_active, v_blend)
+        return t_left, t_span, cam_y, y_span
 
-        # 27-step visual DNA ribbon (world-frame move signs? Show local block word + / -!)
-        L = self.run.block_len
-        rib_x0 = x0 + 50
-        rib_w = (x1 - 24) - rib_x0
-        cell_w = rib_w / L
-        cell_h = 26
-        ya = y0 + 148
-        yb = y0 + 190
-
-        dr.text((x0 + 24, ya + cell_h / 2), "A", font=self.fonts.get("serif_b", 18), fill=(*ALICE_RGB, a), anchor="lm")
-        dr.text((x0 + 24, yb + cell_h / 2), "B", font=self.fonts.get("serif_b", 18), fill=(*BOB_RGB, a), anchor="lm")
-
-        same_ori = (info.dir_a == info.dir_b)
-        for j in range(L):
-            cx0 = rib_x0 + j * cell_w + 1.0
-            cx1 = rib_x0 + (j + 1) * cell_w - 1.0
-            cxm = 0.5 * (cx0 + cx1)
-            step_num = j + 1
-            global_step = blk_idx * L + step_num
-            ch_a = info.word_a[j]
-            ch_b = info.word_b[j]
-            wa_world = info.dir_a * (1 if ch_a == "+" else -1)
-            wb_world = info.dir_b * (1 if ch_b == "+" else -1)
-            same_move = (wa_world == wb_world)
-            revealed = (step_num <= step_in_blk)
-            is_cur = (step_num == step_in_blk)
-            is_meet_cell = (has_met and global_step == self.run.meet_time)
-
-            if revealed:
-                if is_meet_cell:
-                    fa = (*MEET_TEAL, int(235 * alpha))
-                    fb = (*MEET_TEAL, int(235 * alpha))
-                    tc = (10, 16, 24, a)
-                else:
-                    fa = (*ALICE_RGB, int((200 if ch_a == "+" else 115) * alpha))
-                    fb = (*BOB_RGB, int((200 if ch_b == "+" else 115) * alpha))
-                    tc = (10, 14, 22, a) if is_cur else (*TEXT_MAIN, a)
-            else:
-                fa = (24, 32, 49, int(195 * alpha))
-                fb = (24, 32, 49, int(195 * alpha))
-                tc = (92, 108, 134, int(135 * alpha))
-
-            out_a = (*MEET_GOLD, a) if (is_cur or is_meet_cell) else (48, 62, 88, int(180 * alpha))
-            out_b = (*MEET_GOLD, a) if (is_cur or is_meet_cell) else (48, 62, 88, int(180 * alpha))
-            dr.rounded_rectangle([cx0, ya, cx1, ya + cell_h], radius=3, fill=fa, outline=out_a, width=2 if is_cur else 1)
-            dr.rounded_rectangle([cx0, yb, cx1, yb + cell_h], radius=3, fill=fb, outline=out_b, width=2 if is_cur else 1)
-
-            sf = self.fonts.get("mono_b", 13)
-            # Show world move arrows/signs (+ right, - left) for intuitive reading!
-            sa_txt = "+" if wa_world > 0 else "−"
-            sb_txt = "+" if wb_world > 0 else "−"
-            dr.text((cxm, ya + cell_h / 2), sa_txt, font=sf, fill=tc, anchor="mm")
-            dr.text((cxm, yb + cell_h / 2), sb_txt, font=sf, fill=tc, anchor="mm")
-
-            # Tiny step match/mismatch dot between rows A and B
-            my = 0.5 * (ya + cell_h + yb)
-            if revealed:
-                if is_meet_cell:
-                    dr.ellipse([cxm - 4, my - 4, cxm + 4, my + 4], fill=(*MEET_GOLD, a))
-                elif same_move:
-                    dr.ellipse([cxm - 2.3, my - 2.3, cxm + 2.3, my + 2.3], fill=(*LOCK_PURPLE, int(225 * alpha)))
-                else:
-                    is_wider = (global_step < len(self.run.dists) and self.run.dists[global_step] > self.run.dists[global_step - 1])
-                    d_dot = WARN_RED if is_wider else MEET_TEAL
-                    dr.line([(cxm - 3, my - 3), (cxm + 3, my + 3)], fill=(*d_dot, a), width=2)
-                    dr.line([(cxm - 3, my + 3), (cxm + 3, my - 3)], fill=(*d_dot, a), width=2)
-
-            # Faint step ticks every 5 steps
-            if step_num in (1, 5, 10, 15, 20, 25, L):
-                dr.text((cxm, ya - 9), str(step_num), font=self.fonts.get("sans", 10),
-                        fill=(*TEXT_DIM, int(185 * alpha)), anchor="mm")
-
-        # Bottom summary footer inside DNA card (concise so left & right never collide)
-        matched_shown = min(step_in_blk, info.lcp) if same_ori else 0
-        if same_ori and matched_shown >= 1:
-            lcp_txt = f"Prefix match: {matched_shown} move{'s' if matched_shown != 1 else ''}"
-            if step_in_blk > info.lcp:
-                lcp_txt = f"Prefix match: {info.lcp}  ·  split at t = {info.lcp + 1}"
-            lcp_col = LOCK_PURPLE if matched_shown >= 6 else TEXT_SUB
-        else:
-            lcp_txt = "World steps: + right, − left"
-            lcp_col = TEXT_SUB
-        dr.text((x0 + 24, y1 - 21), lcp_txt, font=self.fonts.get("sans_b", 13), fill=(*lcp_col, a), anchor="lm")
-        dr.text((x1 - 22, y1 - 21), "net Δx = ±1 (renewal)",
-                font=self.fonts.get("sans", 12), fill=(*TEXT_DIM, a), anchor="rm")
-
-    def _draw_hist_card(
-        self, im: Image.Image, dr: ImageDraw.ImageDraw,
-        sim_t: float, t_completed: int, has_met: bool, alpha: float
-    ) -> None:
-        run = self.run
-        x0, y0, x1, y1 = self.card_hist
-        a = int(255 * alpha)
-        dr.rounded_rectangle([x0, y0, x1, y1], radius=18,
-                             fill=(*CARD_BG[:3], int(CARD_BG[3] * alpha)),
-                             outline=(*CARD_BORDER[:3], int(CARD_BORDER[3] * alpha)), width=2)
-
-        dr.text((x0 + 24, y0 + 25), "Meeting-Time Law", font=self.fonts.get("serif_b", 22), fill=(*TEXT_MAIN, a), anchor="lm")
-        paste_rgba_alpha(im, self.tex_hist_title, (x0 + 214, y0 + 13), alpha=alpha)
-        scale_tag = "log scale · exact" if (self.hist_scale == "log" and run.pmf_is_exact) else (
-            "linear · exact" if run.pmf_is_exact else f"{self.hist_scale} · MC"
-        )
-        dr.text((x1 - 22, y0 + 26), scale_tag, font=self.fonts.get("sans", 13), fill=(*TEXT_DIM, a), anchor="rm")
-
-        # Live survival probability callout row
-        t_query = run.meet_time if has_met else max(1, t_completed + (1 if sim_t > t_completed + 0.05 else 0))
-        surv = survival_prob(run, t_query)
-        if surv >= 0.10:
-            s_pct = f"{surv * 100:.1f}%"
-        elif surv >= 0.01:
-            s_pct = f"{surv * 100:.2f}%"
-        else:
-            s_pct = f"{surv * 100:.3f}%"
-        odds_str = f"  (~1 in {int(round(1.0 / surv)):,})" if surv < 0.05 else ""
-        s_col = MEET_GOLD if has_met else (WARN_RED if surv < 0.005 else (LOCK_PURPLE if surv < 0.05 else ALICE_RGB))
-        lbl_pre = f"Final tail  P(T ≥ {run.meet_time}) = " if has_met else f"Survival  P(T ≥ {t_query}) = "
-        dr.text((x0 + 24, y0 + 57), lbl_pre, font=self.fonts.get("sans", 15), fill=(*TEXT_SUB, a), anchor="lm")
-        lw = dr.textlength(lbl_pre, font=self.fonts.get("sans", 15))
-        dr.text((x0 + 24 + lw, y0 + 57), s_pct + odds_str, font=self.fonts.get("mono_b", 15), fill=(*s_col, a), anchor="lm")
-
-        # Histogram plot area
-        hx0, hy0 = x0 + 62, y0 + 82
-        hx1, hy1 = x1 - 22, y1 - 36
-        dr.rectangle([hx0, hy0, hx1, hy1], fill=(10, 14, 24, int(190 * alpha)))
-
-        tmax = self.hist_tmax
-        log_min, log_max = -4.55, -0.42  # 0.0028% to 38%
-
-        def p_to_y(p: float) -> float:
-            if self.hist_scale == "log":
-                if p <= 0:
-                    return hy1
-                lv = math.log10(max(p, 10 ** log_min))
-                u = clamp((lv - log_min) / (log_max - log_min))
-                return hy1 - u * (hy1 - hy0)
-            else:
-                u = clamp(p / 0.28)
-                return hy1 - u * (hy1 - hy0)
-
-        # Horizontal y-grid ticks
-        if self.hist_scale == "log":
-            ticks = [(0.25, "25%"), (0.10, "10%"), (0.01, "1%"), (0.001, "0.1%"), (0.0001, "0.01%")]
-        else:
-            ticks = [(0.25, "25%"), (0.20, "20%"), (0.15, "15%"), (0.10, "10%"), (0.05, "5%"), (0.0, "0%")]
-        for tv, tlbl in ticks:
-            ty = p_to_y(tv)
-            dr.line([(hx0, ty), (hx1, ty)], fill=(30, 40, 60, int(120 * alpha)), width=1)
-            dr.text((hx0 - 7, ty), tlbl, font=self.fonts.get("sans", 11), fill=(*TEXT_DIM, a), anchor="rm")
-
-        # Bars for t = 1..tmax
-        bar_step = (hx1 - hx0) / tmax
-        gap = max(1.2, bar_step * 0.16)
-        for ti in range(1, tmax + 1):
-            p = point_prob(run, ti)
-            bx0 = hx0 + (ti - 1) * bar_step + gap * 0.5
-            bx1 = hx0 + ti * bar_step - gap * 0.5
-            by = p_to_y(p)
-            if has_met and ti == run.meet_time:
-                bcol = (*MEET_GOLD, int(248 * alpha))
-                bout = (255, 255, 255, a)
-            elif ti <= t_completed and not has_met:
-                # Elapsed opportunity
-                bcol = (52, 65, 92, int(165 * alpha))
-                bout = None
-            elif not has_met and ti == t_completed + 1 and sim_t > 0.0:
-                bcol = (*ALICE_RGB, int(235 * alpha))
-                bout = (*ALICE_CORE, a)
-            else:
-                bcol = (74, 152, 186, int(185 * alpha)) if not has_met else (56, 78, 108, int(155 * alpha))
-                bout = None
-
-            if p > 0 and hy1 - by >= 1.0:
-                dr.rectangle([bx0, by, bx1, hy1], fill=bcol, outline=bout, width=1 if bout else 0)
-
-            # X tick labels (avoid crowding immediate neighbors of highlighted meet_time)
-            show_lbl = (ti in (1, 4, 7, 10, 14) if tmax <= 15 else ti in (1, 5, 10, 15, 20, 25, tmax))
-            if has_met and ti != run.meet_time and abs(ti - run.meet_time) == 1:
-                show_lbl = False
-            if show_lbl or (has_met and ti == run.meet_time):
-                lcol = MEET_GOLD if (has_met and ti == run.meet_time) else TEXT_DIM
-                dr.text((0.5 * (bx0 + bx1), hy1 + 12), str(ti), font=self.fonts.get("sans_b" if (has_met and ti == run.meet_time) else "sans", 11),
-                        fill=(*lcol, a), anchor="mm")
-
-        # Vertical gold dashed line at E[T] = 4.2528
-        ex = hx0 + (run.expected_time - 0.5) * bar_step
-        if hx0 <= ex <= hx1:
-            yy_c = hy0
-            while yy_c < hy1:
-                dr.line([(ex, yy_c), (ex, min(yy_c + 6, hy1))], fill=(*YELLOW_C, int(205 * alpha)), width=2)
-                yy_c += 10
-            paste_rgba_alpha(im, self.tex_mean_small, (int(ex + 5), int(hy0 + 4)), alpha=alpha)
-
-        # Live cursor arrow marking current sim_t
-        if sim_t > 0.0:
-            cx_t = hx0 + (clamp(sim_t, 0.5, tmax) - 0.5) * bar_step
-            ccol = MEET_GOLD if has_met else (255, 255, 255)
-            dr.line([(cx_t, hy0), (cx_t, hy1)], fill=(*ccol, int(165 * alpha)), width=2)
-            dr.polygon([(cx_t, hy0 + 7), (cx_t - 5, hy0 - 2), (cx_t + 5, hy0 - 2)], fill=(*ccol, a))
-
-        # Axes border
-        dr.line([(hx0, hy1), (hx1, hy1)], fill=(*AXIS_COLOR, int(200 * alpha)), width=2)
-        dr.line([(hx0, hy0), (hx0, hy1)], fill=(*AXIS_COLOR, int(200 * alpha)), width=2)
-        dr.text((0.5 * (hx0 + hx1), y1 - 11), "meeting step  t", font=self.fonts.get("serif_i", 14),
-                fill=(*TEXT_DIM, a), anchor="mm")
-
-    def _draw_rules_card(self, im: Image.Image, dr: ImageDraw.ImageDraw, alpha: float) -> None:
-        """Sleek upper-right rule/bounds card above the DNA panel (morphs into Summary on meet)."""
-        if alpha <= 0.01:
-            return
-        bx0, by0, bx1, by1 = 1276, 148, 1848, 344
-        a = int(255 * alpha)
-        dr.rounded_rectangle([bx0, by0, bx1, by1], radius=18,
-                             fill=(*CARD_BG[:3], int(218 * alpha)),
-                             outline=(*CARD_BORDER[:3], int(205 * alpha)), width=2)
-        dr.text((bx0 + 24, by0 + 27), "Problem Rules", font=self.fonts.get("serif_b", 22),
-                fill=(*TEXT_MAIN, a), anchor="lm")
-        dr.text((bx1 - 22, by0 + 28), "symmetric · zero comms", font=self.fonts.get("sans", 13),
-                fill=(*TEXT_DIM, a), anchor="rm")
-        dr.line([(bx0 + 22, by0 + 48), (bx1 - 22, by0 + 48)], fill=(45, 58, 86, int(170 * alpha)), width=1)
-
-        bullets = [
-            (ALICE_RGB, "Start at distance  d₀ = 2   (A at −1,  B at +1)."),
-            (BOB_RGB, "Max speed 1; private orientation flipped at random."),
-            (LOCK_PURPLE, "Identical randomized algorithm — must break symmetry."),
-            (YELLOW_C, f"If unmet after L = {self.run.block_len}, gap stays d = 2 and both redraw."),
-        ]
-        for i, (dot_c, txt) in enumerate(bullets):
-            ry = by0 + 73 + i * 29
-            dr.ellipse([bx0 + 26, ry - 4, bx0 + 34, ry + 4], fill=(*dot_c, int(230 * alpha)))
-            dr.text((bx0 + 46, ry), txt, font=self.fonts.get("sans", 15), fill=(*TEXT_SUB, a), anchor="lm")
-
-    def _draw_summary_overlay(self, im: Image.Image, dr: ImageDraw.ImageDraw, alpha: float) -> None:
-        """Golden Rendezvous summary card occupying the upper-right slot (zero plot occlusion!)."""
-        run = self.run
-        T = run.meet_time
-        ratio = T / run.expected_time
-        surv = survival_prob(run, T)
-        odds = int(round(1.0 / max(surv, 1e-12)))
-        d0 = run.draws[0]
-
-        bx0, by0, bx1, by1 = 1276, 148, 1848, 344
-        bw = bx1 - bx0
-
-        a = int(255 * alpha)
-        dr.rounded_rectangle([bx0, by0, bx1, by1], radius=18,
-                             fill=(13, 21, 34, int(242 * alpha)),
-                             outline=(*MEET_GOLD, int(235 * alpha)), width=2)
-        dr.text((bx0 + 24, by0 + 31), f"RENDEZVOUS  AT  t = {T}  (x = {run.meet_pos:+d})",
-                font=self.fonts.get("sans_b", 20), fill=(*MEET_GOLD, a), anchor="lm")
-        tag = "TAIL EVENT" if surv < 0.01 else "TYPICAL RUN"
-        tcol = WARN_RED if surv < 0.01 else MEET_TEAL
-        dr.rounded_rectangle([bx1 - 128, by0 + 18, bx1 - 20, by0 + 44], radius=10,
-                             fill=(*tcol, int(35 * alpha)), outline=(*tcol, int(190 * alpha)), width=1)
-        dr.text((bx1 - 74, by0 + 31), tag, font=self.fonts.get("sans_b", 12), fill=(*tcol, a), anchor="mm")
-        dr.line([(bx0 + 22, by0 + 56), (bx1 - 22, by0 + 56)], fill=(*MEET_TEAL, int(125 * alpha)), width=1)
-
-        ori_str = f"({'+1' if d0.dir_a > 0 else '−1'}, {'+1' if d0.dir_b > 0 else '−1'})"
-        cols = [
-            ("vs. Expected Mean", f"{ratio:.2f}×  E[T]", f"E[T] = {run.expected_time:.4f}", MEET_TEAL if ratio <= 1.2 else WARN_RED),
-            ("Tail Probability", f"{surv*100:.3f}%" if surv < 0.01 else f"{surv*100:.1f}%",
-             f"~1 in {odds:,} runs" if surv < 0.05 else "median = 4 steps", YELLOW_C if surv < 0.01 else ALICE_RGB),
-            ("Symmetry Prefix", f"{d0.lcp} moves" if d0.dir_a == d0.dir_b else "opposite",
-             f"orient {ori_str}", LOCK_PURPLE if d0.lcp >= 8 else TEXT_MAIN),
-        ]
-        cw = (bw - 36) / 3.0
-        for idx, (hdr, val, sub, vcol) in enumerate(cols):
-            cx = bx0 + 18 + cw * (idx + 0.5)
-            if idx > 0:
-                vx = bx0 + 18 + cw * idx
-                dr.line([(vx, by0 + 74), (vx, by1 - 22)], fill=(48, 62, 88, int(140 * alpha)), width=1)
-            dr.text((cx, by0 + 88), hdr, font=self.fonts.get("sans", 13), fill=(*TEXT_DIM, a), anchor="mm")
-            dr.text((cx, by0 + 124), val, font=self.fonts.get("mono_b", 22), fill=(*vcol, a), anchor="mm")
-            dr.text((cx, by0 + 158), sub, font=self.fonts.get("sans", 13), fill=(*TEXT_SUB, a), anchor="mm")
-
-    def _draw_footer(
-        self, im: Image.Image, dr: ImageDraw.ImageDraw,
-        sim_t: float, has_met: bool, alpha: float
-    ) -> None:
-        if alpha <= 0.01:
-            return
-        run = self.run
-        T = run.meet_time
-        a = int(255 * alpha)
-
-        # Progress bar spanning full width
-        px0, px1, py = 76, 1848, 972
-        dr.rounded_rectangle([px0, py - 4, px1, py + 4], radius=4, fill=(28, 36, 56, int(220 * alpha)))
-        prog = clamp(sim_t / max(T, 1))
-        if prog > 0.002:
-            fill_x = px0 + (px1 - px0) * prog
-            fcol = MEET_TEAL if has_met else ALICE_RGB
-            dr.rounded_rectangle([px0, py - 4, fill_x, py + 4], radius=4, fill=(*fcol, int(235 * alpha)))
-            dr.ellipse([fill_x - 7, py - 7, fill_x + 7, py + 7],
-                       fill=(*(MEET_GOLD if has_met else (255, 255, 255)), a))
-
-        # Key milestone ticks on progress bar
-        if run.expected_time < T:
-            mx = px0 + (px1 - px0) * (run.expected_time / T)
-            dr.line([(mx, py - 11), (mx, py + 11)], fill=(*YELLOW_C, int(220 * alpha)), width=2)
-            dr.text((mx, py - 21), f"E[T]={run.expected_time:.2f}", font=self.fonts.get("sans_b", 12),
-                    fill=(*YELLOW_C, int(220 * alpha)), anchor="mm")
-        for k in range(1, T):
-            if run.dists[k] > run.dists[k - 1]:
-                wx = px0 + (px1 - px0) * (k / T)
-                dr.line([(wx, py - 9), (wx, py + 9)], fill=(*WARN_RED, int(210 * alpha)), width=2)
-                if T >= 10:
-                    dr.text((wx, py - 20), f"t={k}", font=self.fonts.get("sans", 11),
-                            fill=(*WARN_RED, int(210 * alpha)), anchor="mm")
-
-        # Citation strip
-        dr.text((76, 1020), "Lean 4 verified  (MathCS.SymmetricRendezvous)  ·  ",
-                font=self.fonts.get("sans", 15), fill=(*TEXT_DIM, a), anchor="lm")
-        cw = dr.textlength("Lean 4 verified  (MathCS.SymmetricRendezvous)  ·  ", font=self.fonts.get("sans", 15))
-        paste_rgba_alpha(im, self.tex_footer_eq, (int(76 + cw), 1009), alpha=alpha * 0.92)
-
-        dr.text((1848, 1020),
-                f"strategy_L27_425275.txt  ({run.num_blocks_in_support:,} blocks, L = {run.block_len})  ·  seed = {run.seed}",
-                font=self.fonts.get("mono", 14), fill=(*TEXT_DIM, a), anchor="rm")
-
-    # ------------------------------------------------------------------
-    # Top-level Frame Dispatch (handles title crossfade & end fade-out)
-    # ------------------------------------------------------------------
     def render_frame_rgb(self, wall_t: float) -> bytes:
+        run = self.run
         tl = self.tl
-        if wall_t <= tl.t_title_end:
-            im = self.render_title_card(wall_t)
-        elif wall_t < tl.t_title_fade:
-            u = smooth((wall_t - tl.t_title_end) / (tl.t_title_fade - tl.t_title_end))
-            im_t = self.render_title_card(wall_t)
-            im_s = self.render_stage(wall_t)
-            im = Image.blend(im_t, im_s, u)
-        else:
-            im = self.render_stage(wall_t)
+        T = run.meet_time
+        W, H, S = self.W, self.H, self.SS
 
-        if wall_t > tl.t_fade_out:
-            fo = smooth((wall_t - tl.t_fade_out) / max(tl.total_dur - tl.t_fade_out, 1e-6))
-            arr = np.array(im.convert("RGB"), dtype=np.float32)
-            arr *= (1.0 - fo)
+        intro_a = smooth(wall_t / 0.85)
+        axis_grow = ease_out_cubic(clamp(wall_t / 0.90))
+        people_a = smooth((wall_t - 0.35) / 0.65)
+        tree_a = smooth((wall_t - 0.55) / 0.85)
+        fade_out = 1.0 - smooth((wall_t - tl.t_fade_out) / max(tl.total_dur - tl.t_fade_out, 1e-6)) if wall_t > tl.t_fade_out else 1.0
+        master_a = fade_out
+
+        sim_t, active_step, in_pause, has_met = eval_sim_time(tl, wall_t)
+        blk_idx = min(len(run.draws) - 1, int(math.floor(max(0.0, sim_t - 1e-6))) // run.block_len) if sim_t > 0 else 0
+        blk_start = blk_idx * run.block_len
+        blk_t = clamp(sim_t - blk_start, 0.0, float(min(run.block_len, T - blk_start)))
+        steps_in_blk = min(run.block_len, T - blk_start)
+        drw = run.draws[blk_idx]
+        tree = self.block_trees[blk_idx]
+
+        # Camera transform for tree
+        t_left, t_span, cam_y, y_span = self.camera_params(tree, blk_t, steps_in_blk, drw.word_a, drw.word_b)
+        px_per_t = (self.tree_x1 - self.tree_x0) / t_span
+        px_per_y = self.tree_h / y_span
+
+        def tx(d: float) -> float:
+            return self.tree_x0 + (d - t_left) * px_per_t
+
+        def ty(y_world: float) -> float:
+            return self.tree_mid_y - (y_world - cam_y) * px_per_y
+
+        # Current continuous position along tree for A and B
+        k_done = int(math.floor(blk_t + 1e-6))
+        k_floor = min(steps_in_blk, int(math.floor(blk_t)))
+        k_frac = blk_t - k_floor if k_floor < steps_in_blk else 0.0
+        next_step_d = k_floor + 1 if k_floor < steps_in_blk else -1
+
+        pref_a_cur = drw.word_a[:k_floor]
+        pref_b_cur = drw.word_b[:k_floor]
+        same_so_far = (pref_a_cur == pref_b_cur)
+        same_this_edge = same_so_far and (
+            k_floor >= steps_in_blk or drw.word_a[k_floor] == drw.word_b[k_floor]
+        )
+
+        # ------------------------------------------------------------------
+        # 2x Supersampled Flat Vector Pass (pure #000000 black)
+        # ------------------------------------------------------------------
+        ss_im = Image.new("RGB", (W * S, H * S), BLACK)
+        sd = ImageDraw.Draw(ss_im)
+
+        # Subtle vertical column dotted hairlines in tree band
+        t_vis_lo = max(0, int(math.floor(t_left)) - 1)
+        t_vis_hi = min(tree.max_depth, int(math.ceil(t_left + t_span)) + 1)
+        if tree_a > 0.01:
+            col_grid = scale_rgb(GRAY_DIM, tree_a * 0.72)
+            for td in range(t_vis_lo, t_vis_hi + 1):
+                gx = tx(td) * S
+                if 0 <= gx <= W * S:
+                    yy = int(self.tree_top * S)
+                    y_end = int(self.tree_bot * S)
+                    while yy < y_end:
+                        sd.line([(gx, yy), (gx, min(yy + 5 * S, y_end))], fill=col_grid, width=max(1, S // 2))
+                        yy += 13 * S
+
+        # Draw Tree Edges (2x SSAA flat Bezier curves)
+        taken_a_edges = {drw.word_a[:j] for j in range(1, k_floor + 1)}
+        taken_b_edges = {drw.word_b[:j] for j in range(1, k_floor + 1)}
+        active_a_edge = drw.word_a[:k_floor + 1] if (k_frac > 1e-4 and k_floor < steps_in_blk) else ""
+        active_b_edge = drw.word_b[:k_floor + 1] if (k_frac > 1e-4 and k_floor < steps_in_blk) else ""
+
+        if tree_a > 0.01:
+            for e in tree.edges:
+                if e.depth < t_vis_lo or e.depth - 1 > t_vis_hi:
+                    continue
+                pn = tree.nodes[e.parent]
+                cn = tree.nodes[e.child]
+                x0, y0 = tx(pn.depth) * S, ty(pn.y) * S
+                x1, y1 = tx(cn.depth) * S, ty(cn.y) * S
+                if max(x0, x1) < -40 or min(x0, x1) > W * S + 40:
+                    continue
+
+                base_col = BLUE_C if e.step == "+" else GOLD_C
+                # Is this edge reachable from current A or B, already taken, or pruned past?
+                in_a = (e.child in taken_a_edges)
+                in_b = (e.child in taken_b_edges)
+                is_next_cand = (e.depth == next_step_d and (e.parent == pref_a_cur or e.parent == pref_b_cur))
+                future_reach = (e.depth > k_floor and (e.child.startswith(pref_a_cur) or e.child.startswith(pref_b_cur)))
+
+                if in_a or in_b:
+                    dim = 0.28  # drawn sharply in the twin-trail pass right above!
+                elif is_next_cand:
+                    dim = 0.90 if in_pause else 0.72
+                elif future_reach:
+                    dim = 0.56 if not cn.is_stub else 0.44
+                else:
+                    # Pruned branch (neither player took it)
+                    dim = 0.25
+
+                if e.is_forced and e.depth >= 2:
+                    dim *= 0.86
+
+                col = scale_rgb(base_col, dim * tree_a)
+                lw = max(2, int(round((1.55 + 2.45 * math.sqrt(max(e.marg_p, 0.02))) * S)))
+                if not tree.is_static and e.depth > 6:
+                    lw = max(2, int(round((1.85 + 1.35 * e.cond_p) * S)))
+
+                pts = bezier_sample(x0, y0, x1, y1, n=32)
+                if e.is_forced and e.depth >= 2:
+                    draw_dashed_polyline(sd, pts, col, width=lw, dash_len=11.0 * S, gap_len=7.5 * S)
+                else:
+                    sd.line(pts, fill=col, width=lw, joint="curve")
+
+            # Highlighted Player Trails (crisp flat twin tracks when shared, separate once split!)
+            trail_w = int(round(3.6 * S))
+            off_twin = 4.2 * S
+
+            for j in range(1, min(k_floor + 2, steps_in_blk + 1)):
+                if j <= k_floor:
+                    u_end = 1.0
+                elif k_frac > 1e-4:
+                    u_end = k_frac
+                else:
+                    break
+                if j < t_vis_lo or j - 1 > t_vis_hi:
+                    continue
+
+                ka = drw.word_a[:j]
+                kb = drw.word_b[:j]
+                if ka == kb:
+                    pn, cn = tree.nodes[ka[:-1]], tree.nodes[ka]
+                    x0, y0 = tx(pn.depth) * S, ty(pn.y) * S
+                    x1, y1 = tx(cn.depth) * S, ty(cn.y) * S
+                    pts_a = bezier_partial(x0, y0 - off_twin, x1, y1 - off_twin, u_end)
+                    pts_b = bezier_partial(x0, y0 + off_twin, x1, y1 + off_twin, u_end)
+                    forced = (run.pref_w[ka] == run.pref_w[ka[:-1]] and j >= 2)
+                    if forced:
+                        draw_dashed_polyline(sd, pts_a, scale_rgb(BLUE_C, tree_a), trail_w, 12.0 * S, 6.5 * S)
+                        draw_dashed_polyline(sd, pts_b, scale_rgb(YELLOW_D, tree_a), trail_w, 12.0 * S, 6.5 * S)
+                    else:
+                        if len(pts_a) >= 2:
+                            sd.line(pts_a, fill=scale_rgb(BLUE_C, tree_a), width=trail_w, joint="curve")
+                        if len(pts_b) >= 2:
+                            sd.line(pts_b, fill=scale_rgb(YELLOW_D, tree_a), width=trail_w, joint="curve")
+                else:
+                    for key_p, pcol, y_start_off in [
+                        (ka, BLUE_C, -off_twin if drw.word_a[:j - 1] == drw.word_b[:j - 1] else 0.0),
+                        (kb, YELLOW_D, +off_twin if drw.word_a[:j - 1] == drw.word_b[:j - 1] else 0.0),
+                    ]:
+                        pn, cn = tree.nodes[key_p[:-1]], tree.nodes[key_p]
+                        x0, y0 = tx(pn.depth) * S, ty(pn.y) * S + y_start_off
+                        x1, y1 = tx(cn.depth) * S, ty(cn.y) * S
+                        pts_p = bezier_partial(x0, y0, x1, y1, u_end)
+                        forced = (run.pref_w[key_p] == run.pref_w[key_p[:-1]] and j >= 2)
+                        if forced:
+                            draw_dashed_polyline(sd, pts_p, scale_rgb(pcol, tree_a), trail_w + S, 12.0 * S, 6.5 * S)
+                        elif len(pts_p) >= 2:
+                            sd.line(pts_p, fill=scale_rgb(pcol, tree_a), width=trail_w + S, joint="curve")
+
+            # Tree Node Circles (crisp black interior, clean flat ring)
+            vis_a_nodes = {drw.word_a[:j] for j in range(k_done + 1)}
+            vis_b_nodes = {drw.word_b[:j] for j in range(k_done + 1)}
+            for k, nd in tree.nodes.items():
+                if nd.depth < t_vis_lo or nd.depth > t_vis_hi:
+                    continue
+                nx, ny = tx(nd.depth) * S, ty(nd.y) * S
+                if nx < -40 or nx > W * S + 40:
+                    continue
+                if nd.is_stub:
+                    # Subtle small unexpanded leaf dot
+                    reach = (nd.depth > k_floor and (k.startswith(pref_a_cur) or k.startswith(pref_b_cur)))
+                    scol = scale_rgb(GRAY_MID, (0.65 if reach else 0.24) * tree_a)
+                    sr = 4.2 * S
+                    sd.ellipse([nx - sr, ny - sr, nx + sr, ny + sr], fill=BLACK, outline=scol, width=max(2, int(1.5 * S)))
+                    continue
+
+                on_a = k in vis_a_nodes
+                on_b = k in vis_b_nodes
+                reach = (nd.depth >= k_floor and (k.startswith(pref_a_cur) or k.startswith(pref_b_cur)))
+                r = (16.5 if (nd.is_choice or nd.depth <= 1) else 14.0) * S
+                if has_met and (k == drw.word_a[:steps_in_blk] or k == drw.word_b[:steps_in_blk]):
+                    ring_c = GREEN_C
+                    rw = int(3.0 * S)
+                elif on_a and on_b:
+                    ring_c = WHITE
+                    rw = int(2.4 * S)
+                elif on_a:
+                    ring_c = BLUE_C
+                    rw = int(2.6 * S)
+                elif on_b:
+                    ring_c = YELLOW_D
+                    rw = int(2.6 * S)
+                elif reach:
+                    ring_c = scale_rgb(WHITE if nd.is_choice else GRAY_LIGHT, 0.80)
+                    rw = int(2.0 * S) if nd.is_choice else int(1.5 * S)
+                else:
+                    ring_c = scale_rgb(GRAY_MID, 0.26)
+                    rw = int(1.4 * S)
+                sd.ellipse([nx - r, ny - r, nx + r, ny + r],
+                           fill=BLACK, outline=scale_rgb(ring_c, tree_a), width=max(2, rw))
+
+            # Subtle flat green meeting rings around A & B's final tree nodes
+            if has_met:
+                dt = wall_t - tl.t_meet
+                u_ring = dt / 1.15
+                if 0.0 < u_ring < 1.0:
+                    rr = (18.0 + ease_out_cubic(u_ring) * 34.0) * S
+                    rc = scale_rgb(GREEN_C, (1.0 - u_ring) ** 1.4)
+                    for fk in {drw.word_a[:steps_in_blk], drw.word_b[:steps_in_blk]}:
+                        fnd = tree.nodes[fk]
+                        fnx, fny = tx(fnd.depth) * S, ty(fnd.y) * S
+                        sd.ellipse([fnx - rr, fny - rr, fnx + rr, fny + rr], outline=rc, width=max(2, int(2.4 * S)))
+
+        # Compute live continuous player dot positions ON the tree
+        def player_tree_xy(word: str, is_a: bool) -> Tuple[float, float]:
+            if k_floor >= steps_in_blk or k_frac <= 1e-5:
+                nd = tree.nodes[word[:k_floor]]
+                x, y = tx(nd.depth), ty(nd.y)
+                if pref_a_cur == pref_b_cur:
+                    y += (-24.5 if is_a else 24.5)
+                else:
+                    y += (-24.5 if is_a else 24.5)
+                return x, y
+            pk = word[:k_floor]
+            ck = word[:k_floor + 1]
+            pn, cn = tree.nodes[pk], tree.nodes[ck]
+            px, py = bezier_point(tx(pn.depth), ty(pn.y), tx(cn.depth), ty(cn.y), k_frac)
+            if same_this_edge:
+                py += (-16.0 if is_a else 16.0)
+            elif same_so_far:
+                # Smoothly peel off from +-16px twin offset to centered on own branch
+                off = (1.0 - smooth(k_frac)) * (-16.0 if is_a else 16.0)
+                py += off
+            return px, py
+
+        # Compute live player dot coordinates (composited AFTER edge labels so dots never get clipped!)
+        pax_t, pay_t = player_tree_xy(drw.word_a, True)
+        pbx_t, pby_t = player_tree_xy(drw.word_b, False)
+
+        # ------------------------------------------------------------------
+        # Upper 1D Number Line Axis (drawn in 2x SSAA for razor edges!)
+        # ------------------------------------------------------------------
+        if axis_grow > 0.01:
+            mid_ax = 0.5 * (self.axis_x0 + self.axis_x1)
+            half_ax = 0.5 * (self.axis_x1 - self.axis_x0) + 54.0
+            lx0 = (mid_ax - half_ax * axis_grow) * S
+            lx1 = (mid_ax + half_ax * axis_grow) * S
+            ay = self.axis_y * S
+            ax_col = scale_rgb(GRAY_LIGHT, 0.92 * intro_a)
+            sd.line([(lx0, ay), (lx1, ay)], fill=ax_col, width=int(2.6 * S))
+            if axis_grow > 0.85:
+                ac = scale_rgb(ax_col, clamp((axis_grow - 0.85) / 0.15))
+                ah = 7.0 * S
+                sd.polygon([(lx0 - 9 * S, ay), (lx0 + 4 * S, ay - ah), (lx0 + 4 * S, ay + ah)], fill=ac)
+                sd.polygon([(lx1 + 9 * S, ay), (lx1 - 4 * S, ay - ah), (lx1 - 4 * S, ay + ah)], fill=ac)
+
+            for xi in range(self.xmin, self.xmax + 1):
+                px = self.ax_x(xi) * S
+                if lx0 + 12 * S <= px <= lx1 - 12 * S:
+                    is_zero = (xi == 0)
+                    th = (13.0 if is_zero else 8.5) * S
+                    tcol = scale_rgb(WHITE if is_zero else GRAY_LIGHT, intro_a)
+                    sd.line([(px, ay - th), (px, ay + th)], fill=tcol, width=int((2.8 if is_zero else 1.8) * S))
+
+            # Subtle hollow origin-start circles on axis at x = -1 and x = +1
+            if people_a > 0.1:
+                for sx_val, scol in [(-1, BLUE_C), (1, YELLOW_D)]:
+                    spx = self.ax_x(sx_val) * S
+                    rr = 5.5 * S
+                    sd.ellipse([spx - rr, ay - rr, spx + rr, ay + rr],
+                               fill=BLACK, outline=scale_rgb(scol, 0.65 * people_a), width=int(1.8 * S))
+
+        # Quiet flat horizontal separator rule between axis and tree
+        if tree_a > 0.01:
+            rc = scale_rgb(GRAY_RULE, tree_a)
+            sd.line([(120 * S, 326 * S), (1800 * S, 326 * S)], fill=rc, width=max(1, S))
+
+        # Expanding flat green circle on 1D axis when A and B meet! (Zero blur/sparkles)
+        xa_w = self.interp_world_x(run.path_a, sim_t)
+        xb_w = self.interp_world_x(run.path_b, sim_t)
+        dist_now = abs(xb_w - xa_w)
+
+        if has_met:
+            dt = wall_t - tl.t_meet
+            mpx = self.ax_x(run.meet_pos) * S
+            mpy = (self.axis_y - 34.0) * S
+            for off, max_r in [(0.0, 96.0), (0.28, 78.0)]:
+                u = (dt - off) / 1.25
+                if 0.0 < u < 1.0:
+                    rr = (16.0 + ease_out_cubic(u) * max_r) * S
+                    rc = scale_rgb(GREEN_C, (1.0 - u) ** 1.55)
+                    sd.ellipse([mpx - rr, mpy - rr, mpx + rr, mpy + rr],
+                               outline=rc, width=max(2, int((2.8 - 1.2 * u) * S)))
+
+        # Crisp flat bracket showing distance d above walkers (no box!)
+        if people_a > 0.35 and not has_met:
+            ba = clamp((people_a - 0.35) / 0.65)
+            pxa_s = self.ax_x(xa_w) * S
+            pxb_s = self.ax_x(xb_w) * S
+            lx, rx = min(pxa_s, pxb_s), max(pxa_s, pxb_s)
+            if rx - lx > 40 * S:
+                by = 104.0 * S
+                if dist_now > 2.35:
+                    bcol = RED_C
+                elif dist_now < 1.65:
+                    bcol = GREEN_C
+                elif sim_t >= 1.0 and drw.dir_a == drw.dir_b and same_so_far:
+                    bcol = PURPLE_C
+                else:
+                    bcol = GRAY_LIGHT
+                bc = scale_rgb(bcol, 0.88 * ba)
+                mx = 0.5 * (lx + rx)
+                gap_h = 34.0 * S
+                # Left tick & bar
+                sd.line([(lx, by + 11 * S), (lx, by), (max(lx, mx - gap_h), by)], fill=bc, width=int(1.8 * S))
+                # Right bar & tick
+                sd.line([(min(rx, mx + gap_h), by), (rx, by), (rx, by + 11 * S)], fill=bc, width=int(1.8 * S))
+
+        # Downsample 2x SSAA vector layer to crisp 1920x1080
+        im = ss_im.resize((W, H), Image.Resampling.BILINEAR)
+        dr = ImageDraw.Draw(im)
+
+        # ------------------------------------------------------------------
+        # Crisp Native FreeType Serif Typography & Flat Person Silhouettes
+        # ------------------------------------------------------------------
+
+        # Tree labels (column headers, edge conditional probabilities, node pos numbers)
+        if tree_a > 0.01:
+            f_col = self.fonts.get("serif_i", 21)
+            f_col_n = self.fonts.get("serif", 21)
+            for td in range(t_vis_lo, t_vis_hi + 1):
+                if not tree.is_static and td > steps_in_blk:
+                    continue
+                gx = tx(td)
+                if 36 <= gx <= W - 36:
+                    is_cur_col = (td == k_done)
+                    hcol = scale_rgb(WHITE if is_cur_col else GRAY_MID, tree_a)
+                    t_global = blk_start + td
+                    dr.text((gx, self.tree_top - 22), f"t = {t_global}", font=f_col if not is_cur_col else f_col_n,
+                            fill=hcol, anchor="mm")
+
+            # Edge conditional probability labels
+            f_edge_b = self.fonts.get("serif_b", 15)
+            f_edge_r = self.fonts.get("serif", 15)
+            f_edge_s = self.fonts.get("serif", 13)
+            for e in tree.edges:
+                if e.depth < t_vis_lo or e.depth - 1 > t_vis_hi:
+                    continue
+                pn = tree.nodes[e.parent]
+                cn = tree.nodes[e.child]
+                x0, y0 = tx(pn.depth), ty(pn.y)
+                x1, y1 = tx(cn.depth), ty(cn.y)
+                if max(x0, x1) < 15 or min(x0, x1) > W - 15:
+                    continue
+
+                in_a = (e.child in taken_a_edges) or (e.child == active_a_edge)
+                in_b = (e.child in taken_b_edges) or (e.child == active_b_edge)
+                is_next_cand = (e.depth == next_step_d and (e.parent == pref_a_cur or e.parent == pref_b_cur))
+                future_reach = (e.depth > k_floor and (e.child.startswith(pref_a_cur) or e.child.startswith(pref_b_cur)))
+
+                if in_a or in_b:
+                    dim = 0.96
+                elif is_next_cand:
+                    dim = 1.0 if in_pause else 0.86
+                elif future_reach:
+                    dim = 0.68 if not cn.is_stub else 0.56
+                else:
+                    dim = 0.30
+
+                letter = "F" if e.step == "+" else "B"
+                base_col = BLUE_C if e.step == "+" else GOLD_C
+                if e.is_forced:
+                    lbl = f"100% {letter}"
+                    lcol = scale_rgb(BLUE_C if e.depth == 1 else GRAY_LIGHT, dim * tree_a)
+                    mx, my = bezier_point(x0, y0, x1, y1, 0.50)
+                    y_off_f = -31 if (not tree.is_static) else -20
+                    dr.text((mx, my + y_off_f), lbl, font=f_edge_s if e.depth >= 2 else f_edge_b,
+                            fill=lcol, anchor="mb")
+                else:
+                    pct_val = 100.0 * e.cond_p
+                    lbl = f"{pct_val:.1f}% {letter}"
+                    lcol = scale_rgb(base_col, dim * tree_a)
+                    going_up = (y1 < y0)  # in screen coords, smaller y is UP!
+                    u_pos = 0.54 if (tree.is_static and e.depth == 6) else 0.50
+                    lx, ly = bezier_point(x0, y0, x1, y1, u_pos)
+                    # Gentle horizontal nudge on steep opening F curves (matches decision_tree.png!)
+                    if e.child in ("++", "+-+"):
+                        lx -= 28.0
+                        ly -= 10.0
+                        anc = "mb"
+                    elif e.child in ("+-", "+--", "+---"):
+                        lx -= 14.0
+                        ly += 19.0
+                        anc = "mt"
+                    elif abs(y1 - y0) < 6.0:
+                        # Straight spine edge: place label clearly outside twin dots & opposite its sibling
+                        sib_char = "-" if e.step == "+" else "+"
+                        sib_up = (sib_char == "+")
+                        ly += 31.0 if sib_up else -31.0
+                        anc = "mt" if sib_up else "mb"
+                    else:
+                        ly += (-19.0 if going_up else 19.0)
+                        anc = "mb" if going_up else "mt"
+
+                    font_use = f_edge_b if (is_next_cand or e.cond_p >= 0.45) else f_edge_r
+                    # Tiny pure-black backdrop behind text so a crossing line never muddies digits
+                    bb = dr.textbbox((lx, ly), lbl, font=font_use, anchor=anc)
+                    dr.rectangle([bb[0] - 3, bb[1] - 1, bb[2] + 3, bb[3] + 1], fill=BLACK)
+                    dr.text((lx, ly), lbl, font=font_use, fill=lcol, anchor=anc)
+
+            # Node relative-position numbers inside circles & "..." after stubs
+            f_nd = self.fonts.get("serif_b", 14)
+            f_nd_s = self.fonts.get("serif", 13)
+            f_dots = self.fonts.get("serif", 16)
+            vis_a_nodes = {drw.word_a[:j] for j in range(k_done + 1)}
+            vis_b_nodes = {drw.word_b[:j] for j in range(k_done + 1)}
+            for k, nd in tree.nodes.items():
+                if nd.depth < t_vis_lo or nd.depth > t_vis_hi:
+                    continue
+                nx, ny = tx(nd.depth), ty(nd.y)
+                if nx < 10 or nx > W - 10:
+                    continue
+                if nd.is_stub:
+                    reach = (nd.depth > k_floor and (k.startswith(pref_a_cur) or k.startswith(pref_b_cur)))
+                    dcol = scale_rgb(GRAY_MID, (0.58 if reach else 0.22) * tree_a)
+                    dr.text((nx + 16, ny - 2), "···", font=f_dots, fill=dcol, anchor="lm")
+                    continue
+                on_ab = (k in vis_a_nodes) or (k in vis_b_nodes)
+                reach = (nd.depth >= k_floor and (k.startswith(pref_a_cur) or k.startswith(pref_b_cur)))
+                pstr = "0" if nd.local_pos == 0 else (f"+{nd.local_pos}" if nd.local_pos > 0 else f"−{abs(nd.local_pos)}")
+                tcol = scale_rgb(WHITE if (on_ab or nd.is_choice) else GRAY_LIGHT,
+                                 (0.98 if on_ab else (0.78 if reach else 0.32)) * tree_a)
+                dr.text((nx, ny), pstr, font=f_nd if (on_ab or nd.is_choice) else f_nd_s, fill=tcol, anchor="mm")
+
+            # Crisp 4x supersampled live player dots A & B composited ON TOP of edges & labels
+            if people_a > 0.05:
+                da_a = tree_a * people_a
+                f_dot = self.fonts.get("serif_b", 13)
+                for px_d, py_d, dsp, dch in [(pax_t, pay_t, self.dot_a, "A"), (pbx_t, pby_t, self.dot_b, "B")]:
+                    dm = dsp.getchannel("A")
+                    if da_a < 0.996:
+                        dm = dm.point(lambda v: int(v * da_a))
+                    im.paste(dsp, (int(round(px_d - dsp.width * 0.5)), int(round(py_d - dsp.height * 0.5))), mask=dm)
+                    dr.text((px_d, py_d), dch, font=f_dot, fill=BLACK, anchor="mm")
+
+            # Quiet edge-fade on left/right ONLY inside the tree region when camera is panning
+            if not tree.is_static:
+                arr_all = np.array(im, dtype=np.float32)
+                y_sl0, y_sl1 = int(self.tree_top - 42), int(self.tree_bot + 30)
+                arr_all[y_sl0:y_sl1, :, :] *= self.horiz_mask
+                im = Image.fromarray(np.clip(arr_all, 0, 255).astype(np.uint8), mode="RGB")
+                dr = ImageDraw.Draw(im)
+
+            # Minimal unboxed legend at top of tree band (y = 358)
+            ly_leg = 358
+            dr.text((120, ly_leg), "Decision Tree", font=self.fonts.get("serif_b", 22),
+                    fill=scale_rgb(WHITE, 0.90 * tree_a), anchor="lm")
+            dr.text((266, ly_leg + 1), "(circle = steps from own start)",
+                    font=self.fonts.get("serif_i", 16), fill=scale_rgb(GRAY_MID, 0.88 * tree_a), anchor="lm")
+
+            # Inline legend right: F, B, forced
+            lx_f = 1320
+            dr.line([(lx_f, ly_leg), (lx_f + 32, ly_leg)], fill=scale_rgb(BLUE_C, tree_a), width=3)
+            dr.text((lx_f + 42, ly_leg), "F  (forward, +1)", font=self.fonts.get("serif", 17),
+                    fill=scale_rgb(BLUE_C, tree_a), anchor="lm")
+            lx_b = 1508
+            dr.line([(lx_b, ly_leg), (lx_b + 32, ly_leg)], fill=scale_rgb(GOLD_C, tree_a), width=3)
+            dr.text((lx_b + 42, ly_leg), "B  (back, −1)", font=self.fonts.get("serif", 17),
+                    fill=scale_rgb(GOLD_C, tree_a), anchor="lm")
+            lx_d = 1676
+            for d_off in (0, 12, 24):
+                dr.line([(lx_d + d_off, ly_leg), (lx_d + d_off + 7, ly_leg)],
+                        fill=scale_rgb(GRAY_LIGHT, 0.88 * tree_a), width=2)
+            dr.text((lx_d + 40, ly_leg), "forced", font=self.fonts.get("serif", 17),
+                    fill=scale_rgb(GRAY_LIGHT, 0.88 * tree_a), anchor="lm")
+
+            # Static t=6 leaf shares on far right for short runs (matches decision_tree.png!)
+            if tree.is_static:
+                x_sh = tx(6) + 32
+                for k, nd in tree.nodes.items():
+                    if nd.depth == 6:
+                        fb = k.replace("+", "F").replace("-", "B")
+                        on_leaf = k.startswith(pref_a_cur) or k.startswith(pref_b_cur)
+                        sc = scale_rgb(GRAY_LIGHT if on_leaf else GRAY_MID, (0.78 if on_leaf else 0.25) * tree_a)
+                        dr.text((x_sh, ty(nd.y)), f"{fb}  ({100*nd.marg_p:4.1f}%)",
+                                font=self.fonts.get("mono", 12), fill=sc, anchor="lm")
+
+        # Axis integer tick labels
+        if axis_grow > 0.01:
+            mid_ax = 0.5 * (self.axis_x0 + self.axis_x1)
+            half_ax = 0.5 * (self.axis_x1 - self.axis_x0) + 54.0
+            lx0, lx1 = mid_ax - half_ax * axis_grow, mid_ax + half_ax * axis_grow
+            for xi in range(self.xmin, self.xmax + 1):
+                px = self.ax_x(xi)
+                if lx0 + 14 <= px <= lx1 - 14:
+                    is_zero = (xi == 0)
+                    lbl = "0" if is_zero else (f"+{xi}" if xi > 0 else f"−{abs(xi)}")
+                    dr.text((px, self.axis_y + 32), lbl,
+                            font=self.fonts.get("serif_b" if is_zero else "serif", 22 if is_zero else 20),
+                            fill=scale_rgb(WHITE if is_zero else GRAY_LIGHT, intro_a), anchor="mm")
+
+        # Quiet top-row labels (t = ... on left, private Forward orientation key on right — zero boxes!)
+        if intro_a > 0.01:
+            t_lbl = f"t = {T}" if has_met else f"t = {int(math.floor(sim_t + 1e-6))}"
+            dr.text((120, 58), t_lbl, font=self.fonts.get("serif_b", 30),
+                    fill=scale_rgb(GREEN_C if has_met else WHITE, intro_a), anchor="lm")
+
+            # Tiny clean private-forward legend using crisp drawn vector arrows
+            dr.text((1556, 58), "A: F", font=self.fonts.get("serif_i", 20),
+                    fill=scale_rgb(BLUE_C, 0.90 * intro_a), anchor="lm")
+            draw_arrow_icon(dr, 1618, 58, drw.dir_a, scale_rgb(BLUE_C, 0.90 * intro_a), length=22, head=6.5, width=2)
+
+            dr.text((1672, 58), "B: F", font=self.fonts.get("serif_i", 20),
+                    fill=scale_rgb(YELLOW_D, 0.90 * intro_a), anchor="lm")
+            draw_arrow_icon(dr, 1734, 58, drw.dir_b, scale_rgb(YELLOW_D, 0.90 * intro_a), length=22, head=6.5, width=2)
+
+        # Flat minimalist person silhouettes on the axis
+        if people_a > 0.01:
+            pxa = self.ax_x(xa_w)
+            pxb = self.ax_x(xb_w)
+            if has_met:
+                sep = 20.0 * smooth((wall_t - tl.t_meet) / 0.32)
+                dxa, dxb = pxa - sep, pxb + sep
+            else:
+                dxa, dxb = pxa, pxb
+
+            for wx, sprite, name, col, path_ref, init_d in [
+                (dxa, self.person_a, "A", BLUE_C, run.path_a, drw.dir_a),
+                (dxb, self.person_b, "B", YELLOW_D, run.path_b, drw.dir_b),
+            ]:
+                # Tiny graceful walking bob while gliding between integers
+                bob = 0.0
+                if not has_met and k_frac > 1e-4:
+                    bob = -3.0 * math.sin(math.pi * k_frac)
+                ix = int(round(wx - sprite.width * 0.5))
+                iy = int(round(self.axis_y - sprite.height - 6 + bob))
+                mask = sprite.getchannel("A")
+                if people_a < 0.996:
+                    mask = mask.point(lambda v: int(v * people_a))
+                im.paste(sprite, (ix, iy), mask=mask)
+                dr.text((wx, iy - 14), name, font=self.fonts.get("serif_b", 22),
+                        fill=scale_rgb(col, people_a), anchor="mm")
+
+                # Small flat direction chevron while stepping
+                if not has_met and k_frac > 1e-4 and active_step >= 1:
+                    sdir = 1 if path_ref[active_step] > path_ref[active_step - 1] else -1
+                    cx_a = wx + sdir * (sprite.width * 0.5 + 14)
+                    cy_a = iy + sprite.height * 0.52
+                    draw_arrow_icon(dr, cx_a, cy_a, sdir, scale_rgb(col, 0.85 * people_a), length=16, head=6, width=2)
+
+        # Plain unboxed distance label inside the bracket break (or quiet green "meet" label)
+        if people_a > 0.35 and not has_met:
+            ba = clamp((people_a - 0.35) / 0.65)
+            mx = 0.5 * (self.ax_x(xa_w) + self.ax_x(xb_w))
+            if abs(self.ax_x(xb_w) - self.ax_x(xa_w)) > 40:
+                if dist_now > 2.35:
+                    bcol = RED_C
+                elif dist_now < 1.65:
+                    bcol = GREEN_C
+                elif sim_t >= 1.0 and drw.dir_a == drw.dir_b and same_so_far:
+                    bcol = PURPLE_C
+                else:
+                    bcol = GRAY_LIGHT
+                d_str = f"d = {int(round(dist_now))}" if abs(dist_now - round(dist_now)) < 0.08 else f"d = {dist_now:.1f}"
+                dr.text((mx, 103), d_str, font=self.fonts.get("serif_i", 21),
+                        fill=scale_rgb(bcol, 0.95 * ba), anchor="mm")
+        elif has_met:
+            ma = smooth((wall_t - tl.t_meet) / 0.40)
+            mpx = self.ax_x(run.meet_pos)
+            x_str = "0" if run.meet_pos == 0 else (f"+{run.meet_pos}" if run.meet_pos > 0 else f"−{abs(run.meet_pos)}")
+            dr.text((mpx, 102), f"meet at  x = {x_str},  t = {T}",
+                    font=self.fonts.get("serif_i", 24), fill=scale_rgb(GREEN_C, ma), anchor="mm")
+
+        # Gentle fade to black at end
+        if master_a < 0.996:
+            arr = np.array(im, dtype=np.float32) * master_a
             return np.clip(arr, 0, 255).astype(np.uint8).tobytes()
-
-        return im.convert("RGB").tobytes()
+        return im.tobytes()
 
 
 # ---------------------------------------------------------------------------
-# FFmpeg Resolution & MP4 Encoding Pipeline
+# FFmpeg Pipeline & CLI
 # ---------------------------------------------------------------------------
 
 def get_ffmpeg_exe() -> str:
@@ -2064,8 +1505,7 @@ def get_ffmpeg_exe() -> str:
         return imageio_ffmpeg.get_ffmpeg_exe()
     except ImportError as exc:
         raise RuntimeError(
-            "ffmpeg not found on PATH and imageio-ffmpeg is not installed. "
-            "Run: pip install imageio-ffmpeg"
+            "ffmpeg not found and imageio-ffmpeg is not installed. Run: pip install imageio-ffmpeg"
         ) from exc
 
 
@@ -2073,49 +1513,39 @@ def render_video(
     strategy_path: str,
     seed: int,
     output_path: str,
-    run_label: Optional[str] = None,
     fps: int = 30,
-    hist_scale: str = "auto",
     crf: int = 18,
     with_audio: bool = True,
     preview_dir: Optional[str] = None,
 ) -> RunResult:
     run = simulate_run(strategy_path, seed)
     tl = build_timeline(run)
-    if run_label is None:
-        run_label = "Unlucky Run" if run.meet_time >= 15 else "Typical Random Run"
-
-    renderer = RendezvousRenderer(run, tl, run_label=run_label, hist_scale=hist_scale)
-
+    renderer = MinimalistRenderer(run, tl)
     d0 = run.draws[0]
-    surv = survival_prob(run, run.meet_time)
     print(
         f"[Sim] seed={seed}  T={run.meet_time}  meet_x={run.meet_pos:+d}  "
-        f"ori=({d0.dir_a:+d},{d0.dir_b:+d})  LCP={d0.lcp}  max_d={max(run.dists)}  "
-        f"P(T>={run.meet_time})={surv*100:.4f}%  dur={tl.total_dur:.2f}s"
+        f"ori=({d0.dir_a:+d},{d0.dir_b:+d})  dur={tl.total_dur:.2f}s"
     )
 
     if preview_dir is not None:
         os.makedirs(preview_dir, exist_ok=True)
-        key_times = [
-            ("01_title", 1.8),
-            ("02_setup", 5.2),
-            ("03_mid", 0.5 * (tl.step_starts[0] + tl.t_meet)),
-            ("04_pre_meet", tl.step_starts[-1] + 0.35),
-            ("05_meet_burst", tl.t_meet + 0.18),
-            ("06_summary", tl.t_outro_start + 1.4),
+        pts = [
+            ("01_start", 1.7),
+            ("02_early", tl.step_move_ends[min(1, run.meet_time - 1)] + 0.10),
+            ("03_mid", tl.step_starts[run.meet_time // 2] + 0.25),
+            ("04_final_glide", tl.step_starts[-1] + 0.55 * (tl.step_move_ends[-1] - tl.step_starts[-1])),
+            ("05_meet", tl.t_meet + 0.25),
         ]
-        # Also include first wrong-way break if one exists
+        # Add first split step if run diverges before the end
         for k in range(1, run.meet_time):
             if run.dists[k] > run.dists[k - 1]:
-                key_times.append((f"03b_break_t{k}", tl.step_move_ends[k - 1] + 0.15))
+                pts.append((f"03b_split_t{k}", tl.step_starts[k - 1] + 0.65 * (tl.step_move_ends[k - 1] - tl.step_starts[k - 1])))
                 break
-        for tag, wt in sorted(key_times, key=lambda x: x[1]):
+        for tag, wt in sorted(pts, key=lambda x: x[1]):
             raw = renderer.render_frame_rgb(wt)
-            im = Image.frombytes("RGB", (renderer.W, renderer.H), raw)
             out_png = os.path.join(preview_dir, f"seed{seed}_{tag}.png")
-            im.save(out_png)
-            print(f"  saved preview -> {out_png}  (wall_t={wt:.2f}s)")
+            Image.frombytes("RGB", (renderer.W, renderer.H), raw).save(out_png)
+            print(f"  preview -> {out_png}  (wall_t={wt:.2f}s)")
         return run
 
     ffmpeg = get_ffmpeg_exe()
@@ -2151,8 +1581,7 @@ def render_video(
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
         assert proc.stdin is not None
         for fi in range(n_frames):
-            wt = fi / fps
-            proc.stdin.write(renderer.render_frame_rgb(wt))
+            proc.stdin.write(renderer.render_frame_rgb(fi / fps))
             if (fi + 1) % max(1, n_frames // 8) == 0 or fi + 1 == n_frames:
                 el = time.time() - t0
                 rate = (fi + 1) / max(el, 1e-6)
@@ -2161,10 +1590,9 @@ def render_video(
         proc.stdin.close()
         rc = proc.wait()
         if rc != 0:
-            raise RuntimeError(f"ffmpeg exited with status {rc}")
-
-        size_mb = os.path.getsize(output_path) / (1024 * 1024)
-        print(f"[Done] {output_path}  ({size_mb:.2f} MB, {n_frames} frames @ {fps} fps, elapsed {time.time()-t0:.1f}s)")
+            raise RuntimeError(f"ffmpeg exited with code {rc}")
+        mb = os.path.getsize(output_path) / (1024 * 1024)
+        print(f"[Done] {output_path}  ({mb:.2f} MB, {n_frames} frames @ {fps} fps, {time.time()-t0:.1f}s)")
     finally:
         if wav_tmp and os.path.exists(wav_tmp):
             os.remove(wav_tmp)
@@ -2173,7 +1601,7 @@ def render_video(
 
 
 def find_seeds_in_range(strategy_path: str, lo: int, hi: int, max_scan: int = 50_000, top: int = 10) -> None:
-    weights, blocks, cum, total, L = load_strategy(strategy_path)
+    _, blocks, cum, total, L, _ = load_strategy(strategy_path)
     hits = []
     for s in range(max_scan):
         rng = random.Random(s)
@@ -2194,31 +1622,201 @@ def find_seeds_in_range(strategy_path: str, lo: int, hi: int, max_scan: int = 50
                 break
         t = len(dists) - 1
         if lo <= t <= hi:
-            d_changes = sum(1 for i in range(1, len(dists) - 1) if dists[i] != dists[i - 1])
-            hits.append((d_changes, max(dists), t, s))
+            dc = sum(1 for i in range(1, len(dists) - 1) if dists[i] != dists[i - 1])
+            hits.append((dc, max(dists), t, s))
     hits.sort(reverse=True)
     print(f"Found {len(hits)} seeds with {lo} <= T <= {hi} in [0, {max_scan}):")
     for dc, md, t, s in hits[:top]:
         print(f"  seed={s:6d}   T={t:2d}   max_d={md}   distance_changes={dc}")
 
 
+def render_decision_tree_image(
+    strategy_path: str,
+    output_path: str = DEFAULT_TREE_IMAGE,
+    width: int = 1920,
+    height: int = 760,
+    depth: int = 6,
+) -> None:
+    """Render a standalone PNG of only the decision tree, styled identically to the video."""
+    _, blocks, _, total, L, pref_w = load_strategy(strategy_path)
+    d_show = min(depth, L)
+    tree = build_block_tree(blocks[0], blocks[0], d_show, pref_w, total, L)
+    fonts = FontPack()
+
+    W, H, S = width, height, 4  # 4x supersampled vector pass for razor-sharp PNG curves
+    tree_x0 = 100.0
+    tree_x1 = W - 200.0
+    tree_top = 128.0
+    tree_bot = H - 46.0
+    tree_mid_y = 0.5 * (tree_top + tree_bot)
+    tree_h = tree_bot - tree_top
+
+    t_left = -0.14
+    t_span = d_show + 0.30
+    cam_y = tree.y_full_center
+    y_span = tree.y_full_span
+    px_per_t = (tree_x1 - tree_x0) / t_span
+    px_per_y = tree_h / y_span
+
+    def tx(d: float) -> float:
+        return tree_x0 + (d - t_left) * px_per_t
+
+    def ty(y_world: float) -> float:
+        return tree_mid_y - (y_world - cam_y) * px_per_y
+
+    ss_im = Image.new("RGB", (W * S, H * S), BLACK)
+    sd = ImageDraw.Draw(ss_im)
+
+    # Subtle vertical dotted column hairlines
+    col_grid = scale_rgb(GRAY_DIM, 0.72)
+    for td in range(0, d_show + 1):
+        gx = tx(td) * S
+        yy = int(tree_top * S)
+        y_end = int(tree_bot * S)
+        while yy < y_end:
+            sd.line([(gx, yy), (gx, min(yy + 5 * S, y_end))], fill=col_grid, width=max(1, S // 2))
+            yy += 13 * S
+
+    # Edges (same Bezier geometry, colors, and dashed forced style as video)
+    for e in tree.edges:
+        pn = tree.nodes[e.parent]
+        cn = tree.nodes[e.child]
+        x0, y0 = tx(pn.depth) * S, ty(pn.y) * S
+        x1, y1 = tx(cn.depth) * S, ty(cn.y) * S
+        base_col = BLUE_C if e.step == "+" else GOLD_C
+        dim = 0.76 if (e.is_forced and e.depth >= 2) else 0.90
+        col = scale_rgb(base_col, dim)
+        lw = max(2, int(round((1.70 + 2.45 * math.sqrt(max(e.marg_p, 0.02))) * S)))
+        pts = bezier_sample(x0, y0, x1, y1, n=48)
+        if e.is_forced and e.depth >= 2:
+            draw_dashed_polyline(sd, pts, col, width=lw, dash_len=11.0 * S, gap_len=7.5 * S)
+        else:
+            sd.line(pts, fill=col, width=lw, joint="curve")
+
+    # Node circles (pure black fill, crisp flat ring)
+    for nd in tree.nodes.values():
+        nx, ny = tx(nd.depth) * S, ty(nd.y) * S
+        r = (16.5 if (nd.is_choice or nd.depth <= 1) else 14.0) * S
+        ring_c = WHITE if (nd.is_choice or nd.depth <= 1) else scale_rgb(GRAY_LIGHT, 0.88)
+        rw = int((2.2 if (nd.is_choice or nd.depth <= 1) else 1.7) * S)
+        sd.ellipse([nx - r, ny - r, nx + r, ny + r], fill=BLACK, outline=ring_c, width=max(2, rw))
+
+    im = ss_im.resize((W, H), Image.Resampling.LANCZOS)
+    dr = ImageDraw.Draw(im)
+
+    # Column headers (t = 0 .. t = 6)
+    f_col = fonts.get("serif_i", 21)
+    for td in range(0, d_show + 1):
+        dr.text((tx(td), tree_top - 22), f"t = {td}", font=f_col, fill=GRAY_LIGHT, anchor="mm")
+
+    # Edge conditional probability labels
+    f_edge_b = fonts.get("serif_b", 15)
+    f_edge_r = fonts.get("serif", 15)
+    f_edge_s = fonts.get("serif", 13)
+    for e in tree.edges:
+        pn = tree.nodes[e.parent]
+        cn = tree.nodes[e.child]
+        x0, y0 = tx(pn.depth), ty(pn.y)
+        x1, y1 = tx(cn.depth), ty(cn.y)
+        letter = "F" if e.step == "+" else "B"
+        base_col = BLUE_C if e.step == "+" else GOLD_C
+        if e.is_forced:
+            lbl = f"100% {letter}"
+            lcol = BLUE_C if e.depth == 1 else scale_rgb(GRAY_LIGHT, 0.88)
+            mx, my = bezier_point(x0, y0, x1, y1, 0.50)
+            y_off = -19 if e.depth < d_show else -14
+            dr.text((mx, my + y_off), lbl, font=f_edge_s if e.depth >= 2 else f_edge_b,
+                    fill=lcol, anchor="mb")
+        else:
+            lbl = f"{100.0 * e.cond_p:.1f}% {letter}"
+            lcol = scale_rgb(base_col, 0.96)
+            going_up = (y1 < y0)
+            u_pos = 0.54 if e.depth == d_show else 0.50
+            lx, ly = bezier_point(x0, y0, x1, y1, u_pos)
+            if e.child in ("++", "+-+"):
+                lx -= 28.0
+                ly -= 10.0
+                anc = "mb"
+            elif e.child == "+--++":
+                lx -= 16.0
+                ly -= 12.0
+                anc = "mb"
+            elif e.child in ("+-", "+--", "+---"):
+                lx -= 14.0
+                ly += 19.0
+                anc = "mt"
+            else:
+                ly += (-17.0 if going_up else 17.0)
+                anc = "mb" if going_up else "mt"
+            font_use = f_edge_b if e.cond_p >= 0.45 else f_edge_r
+            bb = dr.textbbox((lx, ly), lbl, font=font_use, anchor=anc)
+            dr.rectangle([bb[0] - 3, bb[1] - 1, bb[2] + 3, bb[3] + 1], fill=BLACK)
+            dr.text((lx, ly), lbl, font=font_use, fill=lcol, anchor=anc)
+
+    # Relative step numbers inside circles
+    f_nd = fonts.get("serif_b", 14)
+    f_nd_s = fonts.get("serif", 13)
+    for nd in tree.nodes.values():
+        pstr = "0" if nd.local_pos == 0 else (f"+{nd.local_pos}" if nd.local_pos > 0 else f"−{abs(nd.local_pos)}")
+        bright = nd.is_choice or nd.depth <= 1
+        tcol = WHITE if bright else scale_rgb(GRAY_LIGHT, 0.92)
+        dr.text((tx(nd.depth), ty(nd.y)), pstr, font=f_nd if bright else f_nd_s, fill=tcol, anchor="mm")
+
+    # Right-side t = 6 leaf path & probability shares (exact match to static video view)
+    x_sh = tx(d_show) + 30
+    f_mono = fonts.get("mono", 12)
+    for k, nd in tree.nodes.items():
+        if nd.depth == d_show:
+            fb = k.replace("+", "F").replace("-", "B")
+            dr.text((x_sh, ty(nd.y)), f"{fb}  ({100.0 * nd.marg_p:4.1f}%)",
+                    font=f_mono, fill=scale_rgb(GRAY_LIGHT, 0.85), anchor="lm")
+
+    # Minimal unboxed header & inline legend (exact match to video)
+    ly_leg = 54
+    dr.text((120, ly_leg), "Decision Tree", font=fonts.get("serif_b", 22),
+            fill=scale_rgb(WHITE, 0.94), anchor="lm")
+    dr.text((266, ly_leg + 1), "(circle = steps from own start)",
+            font=fonts.get("serif_i", 16), fill=scale_rgb(GRAY_MID, 0.90), anchor="lm")
+
+    lx_f = 1320
+    dr.line([(lx_f, ly_leg), (lx_f + 32, ly_leg)], fill=BLUE_C, width=3)
+    dr.text((lx_f + 42, ly_leg), "F  (forward, +1)", font=fonts.get("serif", 17),
+            fill=BLUE_C, anchor="lm")
+    lx_b = 1508
+    dr.line([(lx_b, ly_leg), (lx_b + 32, ly_leg)], fill=GOLD_C, width=3)
+    dr.text((lx_b + 42, ly_leg), "B  (back, −1)", font=fonts.get("serif", 17),
+            fill=GOLD_C, anchor="lm")
+    lx_d = 1676
+    for d_off in (0, 12, 24):
+        dr.line([(lx_d + d_off, ly_leg), (lx_d + d_off + 7, ly_leg)],
+                fill=scale_rgb(GRAY_LIGHT, 0.90), width=2)
+    dr.text((lx_d + 40, ly_leg), "forced", font=fonts.get("serif", 17),
+            fill=scale_rgb(GRAY_LIGHT, 0.90), anchor="lm")
+
+    out_dir = os.path.dirname(os.path.abspath(output_path))
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+    im.save(output_path, format="PNG", optimize=True)
+    kb = os.path.getsize(output_path) / 1024.0
+    print(f"[Done] {output_path}  ({W}x{H}, {kb:.1f} KB)")
+
+
 def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Render 3Blue1Brown-style Alpern Symmetric Rendezvous videos.")
+    p = argparse.ArgumentParser(description="Minimalist 3Blue1Brown-style rendezvous video generator.")
     p.add_argument("--strategy", default=DEFAULT_STRATEGY, help="Path to strategy_*.txt file.")
     p.add_argument("--both", action="store_true",
-                   help="Render both default videos: typical (seed=42, T=4) and unlucky (seed=37799, T=24).")
+                   help="Render both reference videos: typical (seed=42, T=4) and unlucky (seed=1103925, T=21).")
+    p.add_argument("--tree-image", nargs="?", const=DEFAULT_TREE_IMAGE, default=None, metavar="PATH",
+                   help="Render a standalone PNG of only the decision tree (default: decision_tree.png).")
     p.add_argument("--seed", type=int, default=42, help="Random seed for single-video mode.")
     p.add_argument("--output", "-o", default=None, help="Output .mp4 path for single-video mode.")
     p.add_argument("--output-dir", default=DEFAULT_VIDEO_DIR, help="Output directory for --both mode.")
-    p.add_argument("--label", default=None, help="Custom badge label (e.g. 'Typical Random Run').")
     p.add_argument("--fps", type=int, default=30, help="Frames per second (default: 30).")
-    p.add_argument("--crf", type=int, default=18, help="H.264 CRF quality, lower is sharper (default: 18).")
-    p.add_argument("--hist-scale", choices=["auto", "linear", "log"], default="auto",
-                   help="Y-axis scale for P(T=t) histogram (auto: linear if T<12 else log).")
+    p.add_argument("--crf", type=int, default=18, help="H.264 CRF quality (default: 18).")
     p.add_argument("--no-audio", action="store_true", help="Disable synthesized audio cues.")
-    p.add_argument("--preview-dir", default=None, help="Save keyframe PNG previews instead of encoding MP4.")
+    p.add_argument("--preview-dir", default=None, help="Save keyframe PNG previews instead of MP4.")
     p.add_argument("--find-range", nargs=2, type=int, metavar=("MIN_T", "MAX_T"),
-                   help="Scan seeds and list dramatic runs with meeting time in [MIN_T, MAX_T].")
+                   help="Scan seeds and list runs with meeting time in [MIN_T, MAX_T].")
     p.add_argument("--max-scan", type=int, default=50_000, help="Max seeds scanned for --find-range.")
     return p.parse_args()
 
@@ -2229,47 +1827,40 @@ def main() -> None:
         find_seeds_in_range(args.strategy, args.find_range[0], args.find_range[1], max_scan=args.max_scan)
         return
 
+    if args.tree_image is not None:
+        render_decision_tree_image(args.strategy, args.tree_image)
+        if not args.both and args.output is None and args.preview_dir is None:
+            return
+
     if args.both:
         os.makedirs(args.output_dir, exist_ok=True)
         render_video(
             strategy_path=args.strategy,
             seed=42,
             output_path=os.path.join(args.output_dir, "rendezvous_typical_seed42_t4.mp4"),
-            run_label="Typical Random Run",
-            fps=args.fps,
-            hist_scale="linear",
-            crf=args.crf,
-            with_audio=not args.no_audio,
+            fps=args.fps, crf=args.crf, with_audio=not args.no_audio,
             preview_dir=os.path.join(args.preview_dir, "typical") if args.preview_dir else None,
         )
         render_video(
             strategy_path=args.strategy,
-            seed=37799,
-            output_path=os.path.join(args.output_dir, "rendezvous_unlucky_seed37799_t24.mp4"),
-            run_label="Unlucky Long Run",
-            fps=args.fps,
-            hist_scale="log",
-            crf=args.crf,
-            with_audio=not args.no_audio,
+            seed=1103925,
+            output_path=os.path.join(args.output_dir, "rendezvous_unlucky_seed1103925_t21.mp4"),
+            fps=args.fps, crf=args.crf, with_audio=not args.no_audio,
             preview_dir=os.path.join(args.preview_dir, "unlucky") if args.preview_dir else None,
         )
         return
 
     out = args.output
     if out is None:
-        run_peek = simulate_run(args.strategy, args.seed)
+        peek = simulate_run(args.strategy, args.seed)
         os.makedirs(args.output_dir, exist_ok=True)
-        out = os.path.join(args.output_dir, f"rendezvous_seed{args.seed}_t{run_peek.meet_time}.mp4")
+        out = os.path.join(args.output_dir, f"rendezvous_seed{args.seed}_t{peek.meet_time}.mp4")
 
     render_video(
         strategy_path=args.strategy,
         seed=args.seed,
         output_path=out,
-        run_label=args.label,
-        fps=args.fps,
-        hist_scale=args.hist_scale,
-        crf=args.crf,
-        with_audio=not args.no_audio,
+        fps=args.fps, crf=args.crf, with_audio=not args.no_audio,
         preview_dir=args.preview_dir,
     )
 

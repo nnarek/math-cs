@@ -2,8 +2,6 @@
 
 Formalization and kernel-checked certification of Steve Alpern's (1995) symmetric rendezvous-search problem on the real line `ℝ` (initial distance `2`) in Lean 4 (`v4.36.0`, Mathlib `v4.36.0`, `autoImplicit = false`, zero `sorry`, zero custom axioms, zero `native_decide`), matching the problem specification of Palomar Registry entry [PALOMAR-2026-12-05-000052](https://palomar-registry.org/entry?id=PALOMAR-2026-12-05-000052&version=1) (`truth-mines/alpern-symmetric-rendezvous@2910f0374225`, MIT License, Copyright (c) 2026 Toru Tanaka).
 
-> **Build status:** Full `lake build MathCS.SymmetricRendezvous` compiles cleanly and passes axiom checks as of commit `b9016b9` (zero `sorry`, zero custom axioms, zero `native_decide`; only standard Lean axioms `propext`, `Classical.choice`, `Quot.sound`). All certificate constants and master theorems in `Challenge.lean` and `BellmanDisproof.lean` are verified directly by the Lean 4 kernel and independently cross-checked by standalone C++17 `__int128` verifiers.
-
 ## Main Unconditional Results (`Challenge.lean`)
 
 ```lean
@@ -70,7 +68,7 @@ All three come from the exact same SDP certificate (`Certificates/cert_m8_f64_40
 - **`Scripts/verify_bellman_disproof.cpp`**: Standalone pure-C++17 exact `__int128` verifier (no LAPACK dependency; passes `cert_m8_f64_40k.bin` with `4.250103483545 > 17/4`).
 - **`Scripts/verify_L27_exact.cpp`**: Standalone pure-C++17 exact `__int128` verifier over all `5500² = 30,250,000` pairs and all 4 orientations (passes `strategy_L27_425275.txt` with `4.252753603048 < 4.25276`, `unmet_mp = 0`).
 - **`Scripts/emit_lean_certs.py`**: Reproducibly emits `LowerCertData{0,1}.lean`, `LowerShards/S0Shard{0..3}.lean`, `LowerShards/S1Shard{0..15}.lean`, `UpperCertData.lean`, and `UpperShards/UShard*.lean` from `Certificates/`, verifying every single pure-`Nat` Kronecker pair and exact trie sum during generation. *(Note: commit `b9016b9` added `set_option maxRecDepth` / `set_option maxHeartbeats` headers to `LowerCertData{0,1}.lean`, `UpperCertData.lean`, and `UpperShards/*.lean`; keep those headers if regenerating files with `emit_lean_certs.py`.)*
-- **`Scripts/render_rendezvous_video.py`**: Standalone Python script rendering 1920×1080 3Blue1Brown-style animated MP4 simulations (with Computer Modern LaTeX typography, glowing space–time worldlines, strategy DNA ribbon, exact `P(T = t)` distribution, and optional synthesized audio cues) from `Certificates/strategy_L27_425275.txt` or any compatible `strategy_*.txt`.
+- **`Scripts/render_rendezvous_video.py`**: Standalone Python script rendering minimalist flat-black 1920×1080 3Blue1Brown-style MP4 simulations (1D real line with two walking players above the live exact conditional decision tree, plus optional soft audio cues) from `Certificates/strategy_L27_425275.txt` or any compatible `strategy_*.txt`.
 
 ```bash
 # Re-verify standalone C++ exact-integer checkers
@@ -87,21 +85,16 @@ python3 MathCS/SymmetricRendezvous/Scripts/emit_lean_certs.py
 lake build MathCS.SymmetricRendezvous
 ```
 
-## 3Blue1Brown-Style Video Visualizations
+## 3Blue1Brown-Style Visualizations
 
-`Scripts/render_rendezvous_video.py` renders **real, unscripted simulations** of the exact formally verified optimal `L = 27` strategy (`Certificates/strategy_L27_425275.txt` — 5,500 blocks, exact 12-decimal integer weights summing to `D = 1,000,000,000,006`, independent fair `±1` orientation coin flips per block, starting at `x_A(0) = −1` and `x_B(0) = +1`). Nothing in the trajectories is hand-crafted or altered; two players draw independently using Python's deterministic PRNG (`random.Random(seed)`).
+![Decision tree for the first 6 steps](decision_tree.png)
 
-Two reference videos showcase both normal behavior and the long-horizon tail of the algorithm:
+`Scripts/render_rendezvous_video.py` generates both the standalone decision tree image (`decision_tree.png`) and **real, unscripted video simulations** of the exact formally verified optimal `L = 27` strategy (`Certificates/strategy_L27_425275.txt` — 5,500 blocks, exact integer weights, deterministic `random.Random(seed)`). Each video frame shows only the **1D axis** with the two players (`A` and `B`) walking above the **exact conditional decision tree**, tracking where each player is in the tree step by step:
 
-- **Typical random run (`seed = 42`, `T = 4` steps, meets at `x = −1`, orientation `(+1, +1)`):** An ordinary default seed illustrating a normal execution finishing right at the exact median (`4` steps) and mean (`E[T] = 4.2528`, `P(T ≥ 4) = 52.2%`). Alice (`Block #898`) and Bob (`Block #688`) share 3 matching moves in parallel (`d = 2`) before diverging toward each other on step 4 (`18.05 s`, linear `P(T = t)` histogram).
-- **Unlucky long run (`seed = 37799`, `T = 24` steps, meets at `x = +1`, orientation `(−1, −1)`):** Also a **genuine execution of the exact same strategy**, with its RNG seed intentionally picked so we can see what happens when the two agents do *not* find each other fast and inspect how the actual algorithm behaves over a long time period. Here independently drawn blocks (`#5314` and `#5111`) happen to share **17 consecutive identical moves** in mirror-image lockstep (`d = 2`), break symmetry the **wrong way** (`d = 4`) twice at `t = 18` and `t = 20–21`, pull back to `d = 2`, and finally meet at `t = 24` (`5.64×` the mean; tail probability `P(T ≥ 24) = 0.0389%`, roughly **1 in 2,569** runs; `31.38 s`, log-scale `P(T = t)` histogram).
+- **Typical random run (`seed = 42`, `T = 4` steps, meets at `x = −1`, orientation `(+1, +1)`):** An ordinary default seed ending right at the median (`4` steps) and expected value (`E[T] = 4.2528`, `P(T ≥ 4) = 52.2%`), displayed over the complete 6-step decision tree (`13.84 s`).
+- **Unlucky long run (`seed = 1103925`, `T = 21` steps, meets at `x = 0`, orientation `(+1, +1)`):** Also a **genuine execution of the exact same strategy**, with its RNG seed intentionally picked so viewers can see a long run where the two players diverge early and follow separate branches (`5` matching coin flips and a forced 6-step `100% F` sweep at `t = 6–11` before splitting at `t = 13`, then spending `9` of `21` steps on separate branches with `5` differing moves — the maximum possible in a single 27-step block — including two wrong-way splits to `d = 4` at `t = 13` and `t = 19`, meeting at `t = 21`; `P(T ≥ 21) = 0.1089%`, ~1 in 919 runs; `25.13 s`, smooth sliding tree camera).
 
-Each 1920×1080 frame shows:
-1. A live **1D real line** (`Alice / A` in cyan, `Bob / B` in gold) with visited-ground strips, velocity chevrons, distance bracket (`d = 2` vs `d = 4`), narrator captions, and rendezvous burst.
-2. **Space–time worldlines `(x, t)`** pixel-aligned beneath the 1D line, with translucent distance ribbons (purple for `d = 2` lockstep, coral red for `d = 4` wrong-way splits, teal on convergence) and the dashed `E[T] = 4.2528` reference line.
-3. A **Problem Rules** card that transitions into a **Rendezvous Summary** card upon meeting, a live **27-step strategy DNA ribbon** highlighting orientation flips and matching/diverging moves, and the **exact meeting-time distribution `P(T = t)`** (computed over all `5,500² × 4 = 121M` weighted pairs) with a live `P(T ≥ t)` survival tracker.
-
-Because the repository `.gitignore` excludes `**/*.mp4`, videos are generated locally rather than tracked in Git:
+Because `.gitignore` excludes `**/*.mp4`, videos are generated locally rather than tracked in Git:
 
 ```bash
 # Install dependencies (imageio-ffmpeg bundles a static ffmpeg binary)
@@ -109,16 +102,19 @@ pip install numpy pillow matplotlib imageio-ffmpeg
 
 # 1) Typical random run (seed = 42, T = 4 steps)
 python3 MathCS/SymmetricRendezvous/Scripts/render_rendezvous_video.py \
-  --seed 42 --label "Typical Random Run" --hist-scale linear --fps 30 --crf 18 \
+  --seed 42 --fps 30 --crf 18 \
   -o MathCS/SymmetricRendezvous/Videos/rendezvous_typical_seed42_t4.mp4
 
-# 2) Unlucky long run (seed = 37799, T = 24 steps)
+# 2) Unlucky long run (seed = 1103925, T = 21 steps)
 python3 MathCS/SymmetricRendezvous/Scripts/render_rendezvous_video.py \
-  --seed 37799 --label "Unlucky Long Run" --hist-scale log --fps 30 --crf 18 \
-  -o MathCS/SymmetricRendezvous/Videos/rendezvous_unlucky_seed37799_t24.mp4
+  --seed 1103925 --fps 30 --crf 18 \
+  -o MathCS/SymmetricRendezvous/Videos/rendezvous_unlucky_seed1103925_t21.mp4
 
-# Or generate both at once (supports --fps 60, --no-audio, custom --strategy):
+# Or generate both videos at once (supports --fps 60, --no-audio, custom --strategy):
 python3 MathCS/SymmetricRendezvous/Scripts/render_rendezvous_video.py --both
+
+# Generate the standalone decision tree image (default: MathCS/SymmetricRendezvous/decision_tree.png):
+python3 MathCS/SymmetricRendezvous/Scripts/render_rendezvous_video.py --tree-image
 
 # Scan for other unlucky seeds in a chosen step range:
 python3 MathCS/SymmetricRendezvous/Scripts/render_rendezvous_video.py --find-range 20 25 --max-scan 50000
@@ -147,6 +143,7 @@ MathCS/SymmetricRendezvous/
 ├── Certificates/             # cert_m8_f64_40k.bin (3.1 MB), strategy_L27_425275.txt (231 KB)
 ├── Scripts/                  # C++ solvers, __int128 verifiers, emit_lean_certs.py, render_rendezvous_video.py, .docx
 ├── Videos/                   # Locally generated MP4 animations (gitignored via **/*.mp4)
+├── decision_tree.png         # Standalone 6-step decision tree (generated via --tree-image)
 ├── Proofs.md                 # Companion mathematical notes
 └── README.md                 # This file
 ```
