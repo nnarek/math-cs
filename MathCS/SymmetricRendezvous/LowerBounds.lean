@@ -1,8 +1,12 @@
-import MathCS.SymmetricRendezvous.ProblemStatement
-import Mathlib.Data.Finset.Basic
-import Mathlib.Data.Real.Sqrt
-import Mathlib.Algebra.Order.BigOperators.Group.Finset
-import Mathlib.Tactic
+module
+
+public import MathCS.SymmetricRendezvous.ProblemStatement
+public import Mathlib.Data.Finset.Basic
+public import Mathlib.Data.Real.Sqrt
+public import Mathlib.Algebra.Order.BigOperators.Group.Finset
+public import Mathlib.Tactic
+
+@[expose] public section
 
 /-!
 # Lower Bounds for Alpern's Symmetric Rendezvous Problem
@@ -39,7 +43,7 @@ def quadForm {n : ℕ} (M : Fin n → Fin n → ℝ) (p : Fin n → ℝ) : ℝ :
 def pushforwardProb {n m : ℕ} (φ : Fin n → Fin m) (p : Fin n → ℝ) (a : Fin m) : ℝ :=
   ∑ i ∈ Finset.univ.filter (fun i => φ i = a), p i
 
-lemma pushforwardProb_isProbVec {n m : ℕ} (φ : Fin n → Fin m) {p : Fin n → ℝ}
+private lemma pushforwardProb_isProbVec {n m : ℕ} (φ : Fin n → Fin m) {p : Fin n → ℝ}
     (hp : IsProbVec p) : IsProbVec (pushforwardProb φ p) := by
   constructor
   · intro a

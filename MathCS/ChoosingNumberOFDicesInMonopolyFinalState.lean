@@ -1,0 +1,10 @@
+module
+
+public import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.ProblemStatement
+public import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.ContractionAndOpt
+public import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.Algorithm
+public import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.WorkedExample
+public import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.RealWorld28Cell
+
+@[expose] public section
+

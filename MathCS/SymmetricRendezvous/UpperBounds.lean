@@ -1,5 +1,9 @@
-import MathCS.SymmetricRendezvous.ProblemStatement
-import Mathlib.Tactic
+module
+
+public import MathCS.SymmetricRendezvous.ProblemStatement
+public import Mathlib.Tactic
+
+@[expose] public section
 
 /-!
 # Upper Bounds for Alpern's Symmetric Rendezvous Problem
@@ -91,7 +95,7 @@ theorem DistPreservingBlockCert.le_R_sym (cert : DistPreservingBlockCert) :
 
 theorem alpern_block_ratio : (5 / 2 : ℝ) / (1 - 1 / 2 : ℝ) = 5 := by norm_num
 
-theorem fiveBlocks7_ratio_lt : (38416 / 8833 : ℝ) < 434915 / 100000 := by norm_num
+private theorem fiveBlocks7_ratio_lt : (38416 / 8833 : ℝ) < 434915 / 100000 := by norm_num
 
 theorem record_L27_ratio_lt :
     (42521173187 / 10000000000 : ℝ) / (1 - 1496169 / 10000000000 : ℝ) <

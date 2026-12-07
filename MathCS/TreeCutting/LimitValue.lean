@@ -1,8 +1,13 @@
-import MathCS.TreeCutting.ProblemStatement
-import MathCS.TreeCutting.UpperBounds
-import MathCS.TreeCutting.LowerBounds
-import Mathlib.Analysis.SpecificLimits.Basic
-import Mathlib.Analysis.Subadditive
+module
+
+public import MathCS.TreeCutting.ProblemStatement
+import all MathCS.TreeCutting.ProblemStatement
+public import MathCS.TreeCutting.UpperBounds
+public import MathCS.TreeCutting.LowerBounds
+public import Mathlib.Analysis.SpecificLimits.Basic
+public import Mathlib.Analysis.Subadditive
+
+@[expose] public section
 
 /-!
 # Exact Chevron Speed (`7/11`), Existence of the Depth Constant `τ*`, and the Global Limit

@@ -1,9 +1,13 @@
-import Mathlib.Data.Rat.Defs
-import Mathlib.Data.Rat.Floor
-import Mathlib.Data.Int.Order.Basic
-import Mathlib.Data.List.Basic
-import Mathlib.Data.Fin.Basic
-import Mathlib.Tactic
+module
+
+public import Mathlib.Data.Rat.Defs
+public import Mathlib.Data.Rat.Floor
+public import Mathlib.Data.Int.Order.Basic
+public import Mathlib.Data.List.Basic
+public import Mathlib.Data.Fin.Basic
+public import Mathlib.Tactic
+
+@[expose] public section
 
 /-!
 # N-Person 1D Discrete Particle Search — Problem Statement
@@ -54,7 +58,7 @@ structure DiscreteDist (bounds : ℤ × ℤ) where
 def supportList {bounds : ℤ × ℤ} (D : DiscreteDist bounds) : List ℤ :=
   (Int.range bounds.1 (bounds.2 + 1)).filter (fun x => decide (D.prob x ≠ 0))
 
-lemma mem_supportList_iff {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (x : ℤ) :
+private lemma mem_supportList_iff {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (x : ℤ) :
     x ∈ supportList D ↔ bounds.1 ≤ x ∧ x ≤ bounds.2 ∧ D.prob x ≠ 0 := by
   simp only [supportList, List.mem_filter, Int.mem_range_iff, decide_eq_true_eq]
   constructor
@@ -63,12 +67,12 @@ lemma mem_supportList_iff {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (x : �
   · rintro ⟨h1, h2, h3⟩
     exact ⟨⟨h1, by omega⟩, h3⟩
 
-lemma prob_pos_of_mem_support {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {x : ℤ}
+private lemma prob_pos_of_mem_support {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {x : ℤ}
     (hx : x ∈ supportList D) : 0 < D.prob x := by
   have hne : D.prob x ≠ 0 := ((mem_supportList_iff D x).mp hx).2.2
   exact lt_of_le_of_ne (D.nonneg x) (Ne.symm hne)
 
-lemma supportList_nonempty {bounds : ℤ × ℤ} (D : DiscreteDist bounds) :
+private lemma supportList_nonempty {bounds : ℤ × ℤ} (D : DiscreteDist bounds) :
     supportList D ≠ [] := by
   intro h
   have hzero : ∀ x ∈ Int.range bounds.1 (bounds.2 + 1), D.prob x = 0 := by
@@ -111,17 +115,17 @@ def idleTraj : ParityTraj where
   parity_away := by intro t ht; simp [posOfSteps] at ht
   ends_at_zero := rfl
 
-lemma posAt_zero (w : ParityTraj) : posAt w 0 = 0 := by
+private lemma posAt_zero (w : ParityTraj) : posAt w 0 = 0 := by
   simp [posAt, posOfSteps]
 
-lemma posAt_idle (t : ℕ) : posAt idleTraj t = 0 := by
+private lemma posAt_idle (t : ℕ) : posAt idleTraj t = 0 := by
   simp [posAt, posOfSteps, idleTraj]
 
-lemma posAt_ge_len (w : ParityTraj) {t : ℕ} (ht : w.steps.length ≤ t) :
+private lemma posAt_ge_len (w : ParityTraj) {t : ℕ} (ht : w.steps.length ≤ t) :
     posAt w t = 0 := by
   simp [posAt, posOfSteps, List.take_of_length_le ht, w.ends_at_zero]
 
-lemma posAt_succ (w : ParityTraj) (t : ℕ) :
+private lemma posAt_succ (w : ParityTraj) (t : ℕ) :
     posAt w (t + 1) = posAt w t + if h : t < w.steps.length then w.steps[t] else 0 := by
   simp only [posAt, posOfSteps]
   by_cases h : t < w.steps.length
@@ -130,7 +134,7 @@ lemma posAt_succ (w : ParityTraj) (t : ℕ) :
     have hge : w.steps.length ≤ t := Nat.le_of_not_lt h
     rw [List.take_of_length_le (Nat.le_succ_of_le hge), List.take_of_length_le hge]
 
-lemma posAt_step_bound (w : ParityTraj) (t : ℕ) :
+private lemma posAt_step_bound (w : ParityTraj) (t : ℕ) :
     |posAt w (t + 1) - posAt w t| ≤ 1 := by
   rw [posAt_succ]
   split_ifs with h
@@ -180,7 +184,7 @@ lemma posAt_lipschitz (w : ParityTraj) (t₁ t₂ : ℕ) :
       rw [abs_of_nonneg]; omega
     omega
 
-lemma posAt_abs_le (w : ParityTraj) (t : ℕ) : |posAt w t| ≤ (t : ℤ) := by
+private lemma posAt_abs_le (w : ParityTraj) (t : ℕ) : |posAt w t| ≤ (t : ℤ) := by
   have h := posAt_lipschitz_le w (Nat.zero_le t)
   rw [posAt_zero] at h
   simpa using h
@@ -228,7 +232,7 @@ abbrev StrategyN (N : ℕ) := Fin N → ParityTraj
 def maxLenN {N : ℕ} (Y : StrategyN N) : ℕ :=
   (List.finRange N).foldl (fun acc i => max acc (Y i).steps.length) 0
 
-lemma le_maxLenN {N : ℕ} (Y : StrategyN N) (i : Fin N) :
+private lemma le_maxLenN {N : ℕ} (Y : StrategyN N) (i : Fin N) :
     (Y i).steps.length ≤ maxLenN Y := by
   have hgen : ∀ (l : List (Fin N)) (acc : ℕ),
       (∀ j ∈ l, (Y j).steps.length ≤ l.foldl (fun a k => max a (Y k).steps.length) acc) ∧
@@ -261,7 +265,7 @@ def firstVisitN {N : ℕ} (Y : StrategyN N) (x : ℤ) : ℕ :=
   | some t => t
   | none => maxLenN Y + 1
 
-lemma firstVisitN_spec {N : ℕ} (Y : StrategyN N) (x : ℤ) (hcov : coversCellN Y x) :
+private lemma firstVisitN_spec {N : ℕ} (Y : StrategyN N) (x : ℤ) (hcov : coversCellN Y x) :
     firstVisitN Y x ≤ maxLenN Y ∧
     (∃ i : Fin N, posAt (Y i) (firstVisitN Y x) = x) ∧
     (∀ (t : ℕ) (i : Fin N), posAt (Y i) t = x → firstVisitN Y x ≤ t) := by
@@ -329,7 +333,7 @@ def agentCompletion (w : ParityTraj) (x : ℤ) (t₀ : ℕ) : ℕ :=
   let cands := (List.range (B + 1)).filter (fun t => canIntercept w x t₀ t)
   cands.foldl (fun acc t => min acc (returnCostAt w t)) B
 
-lemma agentCompletion_le_of_intercept (w : ParityTraj) (x : ℤ) (t₀ t : ℕ)
+private lemma agentCompletion_le_of_intercept (w : ParityTraj) (x : ℤ) (t₀ t : ℕ)
     (ht₀ : t₀ ≤ t) (hcone : |posAt w t - x| ≤ (t : ℤ) - (t₀ : ℤ)) :
     agentCompletion w x t₀ ≤ returnCostAt w t := by
   let B := max w.steps.length (t₀ + x.natAbs)
@@ -363,7 +367,7 @@ lemma agentCompletion_le_of_intercept (w : ParityTraj) (x : ℤ) (t₀ t : ℕ)
     have hcost : B ≤ returnCostAt w t := by simp only [returnCostAt]; omega
     exact le_trans hleB hcost
 
-lemma agentCompletion_exists_witness (w : ParityTraj) (x : ℤ) (t₀ : ℕ) :
+private lemma agentCompletion_exists_witness (w : ParityTraj) (x : ℤ) (t₀ : ℕ) :
     ∃ t : ℕ, t₀ ≤ t ∧ |posAt w t - x| ≤ (t : ℤ) - (t₀ : ℤ) ∧
       returnCostAt w t = agentCompletion w x t₀ := by
   let B := max w.steps.length (t₀ + x.natAbs)
@@ -400,7 +404,7 @@ def completionTimeN {N : ℕ} (Y : StrategyN N) (x : ℤ) : ℕ :=
   let t₀ := firstVisitN Y x
   (List.finRange N).foldl (fun acc j => max acc (agentCompletion (Y j) x t₀)) 0
 
-lemma agentCompletion_le_completionTimeN {N : ℕ} (Y : StrategyN N) (x : ℤ) (j : Fin N) :
+private lemma agentCompletion_le_completionTimeN {N : ℕ} (Y : StrategyN N) (x : ℤ) (j : Fin N) :
     agentCompletion (Y j) x (firstVisitN Y x) ≤ completionTimeN Y x := by
   have hgen : ∀ (l : List (Fin N)) (acc : ℕ),
       (∀ k ∈ l, agentCompletion (Y k) x (firstVisitN Y x) ≤
@@ -419,7 +423,7 @@ lemma agentCompletion_le_completionTimeN {N : ℕ} (Y : StrategyN N) (x : ℤ) (
       · exact h1 k htl
   exact (hgen (List.finRange N) 0).1 j (List.mem_finRange j)
 
-lemma completionTimeN_le {N : ℕ} (Y : StrategyN N) (x : ℤ) (M : ℕ)
+private lemma completionTimeN_le {N : ℕ} (Y : StrategyN N) (x : ℤ) (M : ℕ)
     (h : ∀ j : Fin N, agentCompletion (Y j) x (firstVisitN Y x) ≤ M) :
     completionTimeN Y x ≤ M := by
   have hgen : ∀ (l : List (Fin N)) (acc : ℕ), acc ≤ M →

@@ -1,7 +1,11 @@
-import MathCS.SymmetricRendezvous.ProblemStatement
-import MathCS.SymmetricRendezvous.UpperBounds
-import MathCS.SymmetricRendezvous.LowerBounds
-import Mathlib.Tactic
+module
+
+public import MathCS.SymmetricRendezvous.ProblemStatement
+public import MathCS.SymmetricRendezvous.UpperBounds
+public import MathCS.SymmetricRendezvous.LowerBounds
+public import Mathlib.Tactic
+
+@[expose] public section
 
 /-!
 # Challenge: Alpern's Symmetric Rendezvous Bounds (Palomar-Style Entry Point)

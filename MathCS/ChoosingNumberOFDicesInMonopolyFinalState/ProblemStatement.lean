@@ -1,10 +1,14 @@
-import Mathlib.Data.Real.Basic
-import Mathlib.Data.Rat.Defs
-import Mathlib.Data.Fin.Basic
-import Mathlib.Data.Fintype.Basic
-import Mathlib.Data.Fintype.Prod
-import Mathlib.Data.Fintype.Card
-import Mathlib.Tactic
+module
+
+public import Mathlib.Data.Real.Basic
+public import Mathlib.Data.Rat.Defs
+public import Mathlib.Data.Fin.Basic
+public import Mathlib.Data.Fintype.Basic
+public import Mathlib.Data.Fintype.Prod
+public import Mathlib.Data.Fintype.Card
+public import Mathlib.Tactic
+
+@[expose] public section
 
 /-!
 # 2-Player Monopoly Final-State Optimal Dice Choice: Problem Statement
@@ -134,7 +138,7 @@ def diceWeights : DiceChoice → List (ℕ × ℕ)
 theorem dice1Weights_sum : (dice1Weights.map Prod.snd).sum = 36 := by decide
 theorem dice2Weights_sum : (dice2Weights.map Prod.snd).sum = 36 := by decide
 
-theorem diceWeights_sum (d : DiceChoice) : (diceWeights d |>.map Prod.snd).sum = 36 := by
+private theorem diceWeights_sum (d : DiceChoice) : (diceWeights d |>.map Prod.snd).sum = 36 := by
   cases d
   · exact dice1Weights_sum
   · exact dice2Weights_sum

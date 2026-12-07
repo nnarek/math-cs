@@ -1,7 +1,11 @@
-import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.ProblemStatement
-import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.ContractionAndOpt
-import Mathlib.Data.Rat.Cast.Order
-import Mathlib.Tactic
+module
+
+public import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.ProblemStatement
+public import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.ContractionAndOpt
+public import Mathlib.Data.Rat.Cast.Order
+public import Mathlib.Tactic
+
+@[expose] public section
 
 /-!
 # Computable General-Case Lean 4 Algorithm & Optimality Proofs
@@ -100,7 +104,7 @@ private lemma list_sum_ratCast {α : Type*} (l : List α) (f : α → ℚ) :
   | nil => simp
   | cons a t ih => simp [ih]
 
-lemma evalOutcomeQ_cast {N M : ℕ} (V : GameState N M → ℚ) (o : StepOutcome N M) :
+private lemma evalOutcomeQ_cast {N M : ℕ} (V : GameState N M → ℚ) (o : StepOutcome N M) :
     (evalOutcomeQ V o : ℝ) = evalOutcome (liftR V) o := by
   cases o <;> simp [evalOutcomeQ, evalOutcome, liftR]
 

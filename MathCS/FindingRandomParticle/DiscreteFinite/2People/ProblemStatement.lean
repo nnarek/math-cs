@@ -1,7 +1,11 @@
-import Mathlib.Data.Finset.Card
-import Mathlib.Data.Int.Basic
-import Mathlib.Data.Int.Interval
-import Mathlib.Tactic
+module
+
+public import Mathlib.Data.Finset.Card
+public import Mathlib.Data.Int.Basic
+public import Mathlib.Data.Int.Interval
+public import Mathlib.Tactic
+
+@[expose] public section
 
 /-!
 # Finding a Random Particle on `ℤ` with Two Searchers (Find-and-Return-to-0): Problem Statement
@@ -55,10 +59,10 @@ def leftBound (bounds : ℤ × ℤ) : ℤ := min bounds.1 0
 /-- Right boundary of the effective search interval `[min a 0, max b 0]` containing `0`. -/
 def rightBound (bounds : ℤ × ℤ) : ℤ := max bounds.2 0
 
-lemma leftBound_le_zero (bounds : ℤ × ℤ) : leftBound bounds ≤ 0 := min_le_right bounds.1 0
-lemma zero_le_rightBound (bounds : ℤ × ℤ) : 0 ≤ rightBound bounds := le_max_right bounds.2 0
-lemma leftBound_le_fst (bounds : ℤ × ℤ) : leftBound bounds ≤ bounds.1 := min_le_left bounds.1 0
-lemma snd_le_rightBound (bounds : ℤ × ℤ) : bounds.2 ≤ rightBound bounds := le_max_left bounds.2 0
+private lemma leftBound_le_zero (bounds : ℤ × ℤ) : leftBound bounds ≤ 0 := min_le_right bounds.1 0
+private lemma zero_le_rightBound (bounds : ℤ × ℤ) : 0 ≤ rightBound bounds := le_max_right bounds.2 0
+private lemma leftBound_le_fst (bounds : ℤ × ℤ) : leftBound bounds ≤ bounds.1 := min_le_left bounds.1 0
+private lemma snd_le_rightBound (bounds : ℤ × ℤ) : bounds.2 ≤ rightBound bounds := le_max_left bounds.2 0
 
 /-- A single-step action of an agent on `ℤ`: move left (`-1`), stay (`0`), or move right (`+1`). -/
 inductive Action : Type
@@ -73,7 +77,7 @@ def Action.toInt : Action → ℤ
   | .stay => 0
   | .right => 1
 
-lemma Action.abs_toInt_le_one (a : Action) : |a.toInt| ≤ 1 := by
+private lemma Action.abs_toInt_le_one (a : Action) : |a.toInt| ≤ 1 := by
   cases a <;> decide
 
 /-- A finite nominal (uninformed) trajectory starting at `0` (after finishing, the agent stays). -/
@@ -91,7 +95,7 @@ def posAt (w : Traj) (t : ℕ) : ℤ := posAtAux 0 w t
 /-- A nominal trajectory is valid if it finishes back at the origin `0`. -/
 def ValidTraj (w : Traj) : Prop := posAt w w.length = 0
 
-lemma posAtAux_step_bound (start : ℤ) (w : Traj) (t : ℕ) :
+private lemma posAtAux_step_bound (start : ℤ) (w : Traj) (t : ℕ) :
     |posAtAux start w (t + 1) - posAtAux start w t| ≤ 1 := by
   induction w generalizing start t with
   | nil =>
@@ -123,7 +127,7 @@ lemma posAt_abs_le_time (w : Traj) (t : ℕ) : |posAt w t| ≤ (t : ℤ) := by
     push_cast
     linarith
 
-lemma posAtAux_past_length (start : ℤ) (w : Traj) (t : ℕ) (ht : w.length ≤ t) :
+private lemma posAtAux_past_length (start : ℤ) (w : Traj) (t : ℕ) (ht : w.length ≤ t) :
     posAtAux start w t = posAtAux start w w.length := by
   induction w generalizing start t with
   | nil =>
@@ -136,7 +140,7 @@ lemma posAtAux_past_length (start : ℤ) (w : Traj) (t : ℕ) (ht : w.length ≤
       simp only [posAtAux]
       exact ih (start + a.toInt) t' (by omega)
 
-lemma posAt_eq_zero_past_length {w : Traj} (hv : ValidTraj w) {t : ℕ} (ht : w.length ≤ t) :
+private lemma posAt_eq_zero_past_length {w : Traj} (hv : ValidTraj w) {t : ℕ} (ht : w.length ≤ t) :
     posAt w t = 0 := by
   unfold posAt
   rw [posAtAux_past_length 0 w t ht]
@@ -226,7 +230,7 @@ def interceptTime (wOther : Traj) (x : ℤ) (t₀ : ℕ) : ℕ :=
     decide (t₀ ≤ t ∧ |posAt wOther t - x| ≤ (t : ℤ) - (t₀ : ℤ)))
   candidates.foldl (fun acc t => min acc (t + |posAt wOther t|.toNat)) (tMax + |posAt wOther tMax|.toNat)
 
-lemma interceptTime_ge_two_abs (wOther : Traj) (x : ℤ) (t₀ : ℕ) (ht₀ : |x|.toNat ≤ t₀) :
+private lemma interceptTime_ge_two_abs (wOther : Traj) (x : ℤ) (t₀ : ℕ) (ht₀ : |x|.toNat ≤ t₀) :
     2 * |x|.toNat ≤ interceptTime wOther x t₀ := by
   unfold interceptTime
   set tMax := max wOther.length (t₀ + |x|.toNat)
@@ -269,7 +273,7 @@ def completionTime (w₁ w₂ : Traj) (x : ℤ) : ℕ :=
   | none, some t₂ => interceptTime w₁ x t₂
   | none, none => 0
 
-lemma firstHitOpt_ge_abs {w : Traj} {x : ℤ} {t : ℕ} (h : firstHitOpt w x = some t) :
+private lemma firstHitOpt_ge_abs {w : Traj} {x : ℤ} {t : ℕ} (h : firstHitOpt w x = some t) :
     |x|.toNat ≤ t := by
   unfold firstHitOpt at h
   have hpred := List.find?_some h

@@ -1,7 +1,12 @@
-import MathCS.ButterCuts.ProblemStatement
-import MathCS.ButterCuts.LinearCuts
-import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
-import Mathlib.Analysis.Real.Pi.Bounds
+module
+
+public import MathCS.ButterCuts.ProblemStatement
+import all MathCS.ButterCuts.ProblemStatement
+public import MathCS.ButterCuts.LinearCuts
+public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
+public import Mathlib.Analysis.Real.Pi.Bounds
+
+@[expose] public section
 
 /-!
 # Unrestricted (Curved) Butter Cuts: Isoperimetric Bounds, Plateau Optimality, and Separation

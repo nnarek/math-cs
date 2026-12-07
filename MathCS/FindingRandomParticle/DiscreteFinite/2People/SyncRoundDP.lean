@@ -1,4 +1,9 @@
-import MathCS.FindingRandomParticle.DiscreteFinite.«2People».ProblemStatement
+module
+
+public import MathCS.FindingRandomParticle.DiscreteFinite.«2People».ProblemStatement
+import all MathCS.FindingRandomParticle.DiscreteFinite.«2People».ProblemStatement
+
+@[expose] public section
 
 /-!
 # Synchronized Check-In at `0` Dynamic Programming Solver (`SyncRoundDP`)
@@ -75,7 +80,7 @@ def nextRounds (L R l r : ℤ) : List (ℤ × ℤ) :=
   let rs := (List.range ((R - r).toNat + 1)).map (fun j => r + (j : ℤ))
   (ls.flatMap (fun l' => rs.map (fun r' => (l', r')))).filter (fun p => decide (p.1 < l ∨ r < p.2))
 
-lemma mem_nextRounds_iff {L R l r l' r' : ℤ} (hLl : L ≤ l) (hrR : r ≤ R) :
+private lemma mem_nextRounds_iff {L R l r l' r' : ℤ} (hLl : L ≤ l) (hrR : r ≤ R) :
     (l', r') ∈ nextRounds L R l r ↔
       L ≤ l' ∧ l' ≤ l ∧ r ≤ r' ∧ r' ≤ R ∧ (l' < l ∨ r < r') := by
   unfold nextRounds
@@ -150,7 +155,7 @@ private lemma foldl_min_mem {α : Type} (f : α → ℚ × List (ℤ × ℤ)) (i
       · left; simpa [step, hc] using h
     · right; exact ⟨p, List.mem_cons_of_mem a hp, hres⟩
 
-lemma syncDPFuel_le_of_valid {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (k : ℕ) :
+private lemma syncDPFuel_le_of_valid {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (k : ℕ) :
     ∀ (l r : ℤ) (plan : List (ℤ × ℤ)),
       leftBound bounds ≤ l → r ≤ rightBound bounds →
       remCells (leftBound bounds) (rightBound bounds) l r ≤ k →

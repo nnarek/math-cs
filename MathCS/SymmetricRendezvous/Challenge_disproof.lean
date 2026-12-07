@@ -1,8 +1,12 @@
-import MathCS.SymmetricRendezvous.ProblemStatement
-import MathCS.SymmetricRendezvous.UpperBounds
-import MathCS.SymmetricRendezvous.LowerBounds
-import MathCS.SymmetricRendezvous.BellmanDisproof
-import Mathlib.Tactic
+module
+
+public import MathCS.SymmetricRendezvous.ProblemStatement
+public import MathCS.SymmetricRendezvous.UpperBounds
+public import MathCS.SymmetricRendezvous.LowerBounds
+public import MathCS.SymmetricRendezvous.BellmanDisproof
+public import Mathlib.Tactic
+
+@[expose] public section
 
 /-!
 # Challenge: Alpern's Symmetric Rendezvous Bounds & Disproof of `R^s = 4.25`

@@ -1,6 +1,11 @@
-import MathCS.ButterCuts.ProblemStatement
-import Mathlib.Analysis.MeanInequalities
-import Mathlib.Analysis.SpecialFunctions.Pow.Real
+module
+
+public import MathCS.ButterCuts.ProblemStatement
+import all MathCS.ButterCuts.ProblemStatement
+public import Mathlib.Analysis.MeanInequalities
+public import Mathlib.Analysis.SpecialFunctions.Pow.Real
+
+@[expose] public section
 
 /-!
 # Optimal Linear (Straight-Line) Butter-Cutting Algorithms and Proofs

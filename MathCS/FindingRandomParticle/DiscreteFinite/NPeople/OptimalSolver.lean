@@ -1,4 +1,10 @@
-import MathCS.FindingRandomParticle.DiscreteFinite.NPeople.NToTwoReduction
+module
+
+public import MathCS.FindingRandomParticle.DiscreteFinite.NPeople.NToTwoReduction
+import all MathCS.FindingRandomParticle.DiscreteFinite.NPeople.NToTwoReduction
+import all MathCS.FindingRandomParticle.DiscreteFinite.NPeople.ProblemStatement
+
+@[expose] public section
 
 /-!
 # Grand Theorem B: Finite-Horizon Reduction & Provably Globally Optimal N-Person Algorithm
@@ -41,11 +47,11 @@ namespace FindingRandomParticle.NPeople
 def takePadZero (steps : List ℤ) (M : ℕ) : List ℤ :=
   steps.take M ++ List.replicate (M - steps.length) 0
 
-lemma takePadZero_length (steps : List ℤ) (M : ℕ) :
+private lemma takePadZero_length (steps : List ℤ) (M : ℕ) :
     (takePadZero steps M).length = M := by
   simp [takePadZero]; omega
 
-lemma takePadZero_posOfSteps_le (w : ParityTraj) (M t : ℕ) (ht : t ≤ M) :
+private lemma takePadZero_posOfSteps_le (w : ParityTraj) (M t : ℕ) (ht : t ≤ M) :
     posOfSteps (takePadZero w.steps M) t = posAt w t := by
   simp only [posOfSteps, takePadZero, posAt]
   by_cases hlen : t ≤ w.steps.length
@@ -59,10 +65,10 @@ lemma takePadZero_posOfSteps_le (w : ParityTraj) (M t : ℕ) (ht : t ≤ M) :
 def returnSteps (p : ℤ) : List ℤ :=
   List.replicate p.natAbs (if p < 0 then 1 else -1)
 
-lemma returnSteps_length (p : ℤ) : (returnSteps p).length = p.natAbs := by
+private lemma returnSteps_length (p : ℤ) : (returnSteps p).length = p.natAbs := by
   simp [returnSteps]
 
-lemma returnSteps_sum (p : ℤ) : (returnSteps p).sum = -p := by
+private lemma returnSteps_sum (p : ℤ) : (returnSteps p).sum = -p := by
   simp only [returnSteps, List.sum_replicate, nsmul_eq_mul]
   split_ifs with h <;> omega
 
@@ -120,20 +126,20 @@ def truncToZero (w : ParityTraj) (M : ℕ) : ParityTraj where
     rw [hM, returnSteps_sum]
     ring
 
-lemma truncToZero_length_le (w : ParityTraj) (M : ℕ) :
+private lemma truncToZero_length_le (w : ParityTraj) (M : ℕ) :
     (truncToZero w M).steps.length ≤ 2 * M := by
   simp only [truncToZero, List.length_append, takePadZero_length, returnSteps_length]
   have habs := posAt_abs_le w M
   rw [Int.abs_eq_natAbs] at habs
   omega
 
-lemma posAt_truncToZero_le (w : ParityTraj) (M t : ℕ) (ht : t ≤ M) :
+private lemma posAt_truncToZero_le (w : ParityTraj) (M t : ℕ) (ht : t ≤ M) :
     posAt (truncToZero w M) t = posAt w t := by
   simp only [posAt, truncToZero, posOfSteps]
   rw [List.take_append_of_le_length (by rw [takePadZero_length]; exact ht)]
   exact takePadZero_posOfSteps_le w M t ht
 
-lemma truncToZero_nonpos (w : ParityTraj) (M : ℕ) (hw : ∀ t, posAt w t ≤ 0) :
+private lemma truncToZero_nonpos (w : ParityTraj) (M : ℕ) (hw : ∀ t, posAt w t ≤ 0) :
     ∀ t, posAt (truncToZero w M) t ≤ 0 := by
   intro t
   by_cases hle : t ≤ M
@@ -151,7 +157,7 @@ lemma truncToZero_nonpos (w : ParityTraj) (M : ℕ) (hw : ∀ t, posAt w t ≤ 0
     have hmin : min (t - M) (posAt w M).natAbs ≤ (posAt w M).natAbs := Nat.min_le_right _ _
     split_ifs <;> omega
 
-lemma truncToZero_nonneg (w : ParityTraj) (M : ℕ) (hw : ∀ t, 0 ≤ posAt w t) :
+private lemma truncToZero_nonneg (w : ParityTraj) (M : ℕ) (hw : ∀ t, 0 ≤ posAt w t) :
     ∀ t, 0 ≤ posAt (truncToZero w M) t := by
   intro t
   by_cases hle : t ≤ M
@@ -242,7 +248,7 @@ def rayTrip (d : ℕ) (dir : ℤ) (hdir : dir = -1 ∨ dir = 1) : ParityTraj whe
     rw [List.sum_append, List.sum_replicate, List.sum_replicate, nsmul_eq_mul, nsmul_eq_mul]
     ring
 
-lemma posAt_rayTrip_out (d : ℕ) (dir : ℤ) (hdir : dir = -1 ∨ dir = 1) (t : ℕ) (ht : t ≤ d) :
+private lemma posAt_rayTrip_out (d : ℕ) (dir : ℤ) (hdir : dir = -1 ∨ dir = 1) (t : ℕ) (ht : t ≤ d) :
     posAt (rayTrip d dir hdir) t = (t : ℤ) * dir := by
   simp only [posAt, rayTrip, posOfSteps]
   rw [List.take_append_of_le_length (by simp [ht]), List.take_replicate,
@@ -254,15 +260,15 @@ def baselineTwo (N : ℕ) (bounds : ℤ × ℤ) : StrategyN N :=
     (rayTrip (-bounds.1).toNat (-1) (Or.inl rfl))
     (rayTrip bounds.2.toNat 1 (Or.inr rfl))
 
-lemma rayTrip_length (d : ℕ) (dir : ℤ) (hdir : dir = -1 ∨ dir = 1) :
+private lemma rayTrip_length (d : ℕ) (dir : ℤ) (hdir : dir = -1 ∨ dir = 1) :
     (rayTrip d dir hdir).steps.length = 2 * d := by
   simp only [rayTrip, List.length_append, List.length_replicate]
   omega
 
-lemma baselineTwo_one (N : ℕ) (bounds : ℤ × ℤ) (h : 1 < N) :
+private lemma baselineTwo_one (N : ℕ) (bounds : ℤ × ℤ) (h : 1 < N) :
     baselineTwo N bounds ⟨1, h⟩ = rayTrip bounds.2.toNat 1 (Or.inr rfl) := rfl
 
-lemma baselineTwo_zero (N : ℕ) (bounds : ℤ × ℤ) (h : 0 < N) :
+private lemma baselineTwo_zero (N : ℕ) (bounds : ℤ × ℤ) (h : 0 < N) :
     baselineTwo N bounds ⟨0, h⟩ = rayTrip (-bounds.1).toNat (-1) (Or.inl rfl) := rfl
 
 /-- Concatenation of two `ParityTraj`s (assuming the first has even length, which holds for `rayTrip`). -/
@@ -295,7 +301,7 @@ def baselineOne (bounds : ℤ × ℤ) : StrategyN 1 :=
       (rayTrip bounds.2.toNat 1 (Or.inr rfl))
       (by simp [rayTrip]; omega)
 
-lemma baselineTwo_covers {bounds : ℤ × ℤ} {N : ℕ} (hN : 2 ≤ N) (D : DiscreteDist bounds) :
+private lemma baselineTwo_covers {bounds : ℤ × ℤ} {N : ℕ} (hN : 2 ≤ N) (D : DiscreteDist bounds) :
     CoversDistN D (baselineTwo N bounds) := by
   intro x hx
   have hxb := (mem_supportList_iff D x).mp hx
@@ -321,7 +327,7 @@ lemma baselineTwo_covers {bounds : ℤ × ℤ} {N : ℕ} (hN : 2 ≤ N) (D : Dis
       omega
     exact ⟨⟨0, by omega⟩, k, hlen, hpos⟩
 
-lemma baselineOne_covers {bounds : ℤ × ℤ} (D : DiscreteDist bounds) :
+private lemma baselineOne_covers {bounds : ℤ × ℤ} (D : DiscreteDist bounds) :
     CoversDistN D (baselineOne bounds) := by
   intro x hx
   have hxb := (mem_supportList_iff D x).mp hx
@@ -364,7 +370,7 @@ def minSupportProb {bounds : ℤ × ℤ} (D : DiscreteDist bounds) : ℚ :=
   | [] => 1
   | x :: xs => xs.foldl (fun acc y => min acc (D.prob y)) (D.prob x)
 
-lemma minSupportProb_pos {bounds : ℤ × ℤ} (D : DiscreteDist bounds) :
+private lemma minSupportProb_pos {bounds : ℤ × ℤ} (D : DiscreteDist bounds) :
     0 < minSupportProb D := by
   have hne := supportList_nonempty D
   unfold minSupportProb
@@ -384,7 +390,7 @@ lemma minSupportProb_pos {bounds : ℤ × ℤ} (D : DiscreteDist bounds) :
     exact hgen xs (D.prob x) hx (fun y hy =>
       prob_pos_of_mem_support D (by rw [h]; exact List.mem_cons_of_mem _ hy))
 
-lemma minSupportProb_le {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {x : ℤ}
+private lemma minSupportProb_le {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {x : ℤ}
     (hx : x ∈ supportList D) : minSupportProb D ≤ D.prob x := by
   unfold minSupportProb
   cases h : supportList D with
@@ -467,7 +473,7 @@ def allStepLists : ℕ → List (List ℤ)
     let prev := allStepLists n
     [] :: (prev.map (fun s => -1 :: s) ++ prev.map (fun s => 0 :: s) ++ prev.map (fun s => 1 :: s))
 
-lemma mem_allStepLists (maxLen : ℕ) (l : List ℤ)
+private lemma mem_allStepLists (maxLen : ℕ) (l : List ℤ)
     (hlen : l.length ≤ maxLen) (hval : ∀ s ∈ l, s = -1 ∨ s = 0 ∨ s = 1) :
     l ∈ allStepLists maxLen := by
   induction maxLen generalizing l with
@@ -517,7 +523,7 @@ def toParityTraj (s : List ℤ) (h : isParitySteps s = true) : ParityTraj where
     simp only [isParitySteps, Bool.and_eq_true, decide_eq_true_eq] at h
     exact h.1.1
 
-lemma isParitySteps_of_traj (w : ParityTraj) : isParitySteps w.steps = true := by
+private lemma isParitySteps_of_traj (w : ParityTraj) : isParitySteps w.steps = true := by
   simp only [isParitySteps, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true]
   refine ⟨⟨w.ends_at_zero, w.step_valid⟩, fun t _ => ?_⟩
   by_cases h0 : posOfSteps w.steps t = 0
@@ -551,14 +557,14 @@ def allRightParityTrajs (maxLen : ℕ) : List ParityTraj :=
       some (toParityTraj s h.1)
     else none)
 
-lemma mem_allParityTrajs (maxLen : ℕ) (w : ParityTraj) (hlen : w.steps.length ≤ maxLen) :
+private lemma mem_allParityTrajs (maxLen : ℕ) (w : ParityTraj) (hlen : w.steps.length ≤ maxLen) :
     w ∈ allParityTrajs maxLen := by
   rw [allParityTrajs, List.mem_filterMap]
   refine ⟨w.steps, mem_allStepLists maxLen w.steps hlen w.step_valid, ?_⟩
   rw [dif_pos (isParitySteps_of_traj w)]
   cases w; rfl
 
-lemma mem_allLeftParityTrajs (maxLen : ℕ) (w : ParityTraj)
+private lemma mem_allLeftParityTrajs (maxLen : ℕ) (w : ParityTraj)
     (hlen : w.steps.length ≤ maxLen) (hL : ∀ t, posAt w t ≤ 0) :
     w ∈ allLeftParityTrajs maxLen := by
   rw [allLeftParityTrajs, List.mem_filterMap]
@@ -569,7 +575,7 @@ lemma mem_allLeftParityTrajs (maxLen : ℕ) (w : ParityTraj)
   rw [dif_pos ⟨isParitySteps_of_traj w, hray⟩]
   cases w; rfl
 
-lemma mem_allRightParityTrajs (maxLen : ℕ) (w : ParityTraj)
+private lemma mem_allRightParityTrajs (maxLen : ℕ) (w : ParityTraj)
     (hlen : w.steps.length ≤ maxLen) (hR : ∀ t, 0 ≤ posAt w t) :
     w ∈ allRightParityTrajs maxLen := by
   rw [allRightParityTrajs, List.mem_filterMap]
@@ -588,7 +594,7 @@ def coversDistBool {bounds : ℤ × ℤ} {N : ℕ} (D : DiscreteDist bounds) (Y 
     (List.range (maxLenN Y + 1)).any (fun t =>
       (List.finRange N).any (fun i => decide (posAt (Y i) t = x))))
 
-lemma coversDistBool_iff {bounds : ℤ × ℤ} {N : ℕ} (D : DiscreteDist bounds) (Y : StrategyN N) :
+private lemma coversDistBool_iff {bounds : ℤ × ℤ} {N : ℕ} (D : DiscreteDist bounds) (Y : StrategyN N) :
     coversDistBool D Y = true ↔ CoversDistN D Y := by
   simp only [coversDistBool, CoversDistN, coversCellN, List.all_eq_true,
              List.any_eq_true, List.mem_range, List.mem_finRange, decide_eq_true_eq]
@@ -607,7 +613,7 @@ def bestOfList {bounds : ℤ × ℤ} {N : ℕ} (D : DiscreteDist bounds)
     if coversDistBool D Y && decide (expectedReturnTimeN D Y < expectedReturnTimeN D best)
     then Y else best) base
 
-lemma bestOfList_spec {bounds : ℤ × ℤ} {N : ℕ} (D : DiscreteDist bounds)
+private lemma bestOfList_spec {bounds : ℤ × ℤ} {N : ℕ} (D : DiscreteDist bounds)
     (base : StrategyN N) (hbase : CoversDistN D base) (cands : List (StrategyN N)) :
     CoversDistN D (bestOfList D base cands) ∧
     expectedReturnTimeN D (bestOfList D base cands) ≤ expectedReturnTimeN D base ∧

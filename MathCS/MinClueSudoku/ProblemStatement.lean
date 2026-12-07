@@ -1,8 +1,12 @@
-import Mathlib.Data.Fin.Basic
-import Mathlib.Data.Finset.Card
-import Mathlib.Data.Fintype.Card
-import Mathlib.Data.Nat.Find
-import Mathlib.Tactic
+module
+
+public import Mathlib.Data.Fin.Basic
+public import Mathlib.Data.Finset.Card
+public import Mathlib.Data.Fintype.Card
+public import Mathlib.Data.Nat.Find
+public import Mathlib.Tactic
+
+@[expose] public section
 
 /-!
 # Minimum Clue 9×9 Sudoku Problem: Problem Statement
@@ -69,27 +73,27 @@ structure ValidGrid (G : Grid) : Prop where
   col_bijective : ∀ c : Coord, Function.Bijective (fun r : Coord => G (r, c))
   box_bijective : ∀ br bc : Fin 3, Function.Bijective (fun p : Fin 3 × Fin 3 => G (boxCell br bc p))
 
-lemma ValidGrid.row_inj {G : Grid} (hG : ValidGrid G) {r c₁ c₂ : Coord}
+private lemma ValidGrid.row_inj {G : Grid} (hG : ValidGrid G) {r c₁ c₂ : Coord}
     (h : G (r, c₁) = G (r, c₂)) : c₁ = c₂ :=
   (hG.row_bijective r).1 h
 
-lemma ValidGrid.col_inj {G : Grid} (hG : ValidGrid G) {r₁ r₂ c : Coord}
+private lemma ValidGrid.col_inj {G : Grid} (hG : ValidGrid G) {r₁ r₂ c : Coord}
     (h : G (r₁, c) = G (r₂, c)) : r₁ = r₂ :=
   (hG.col_bijective c).1 h
 
-lemma ValidGrid.box_inj {G : Grid} (hG : ValidGrid G) {br bc : Fin 3} {p₁ p₂ : Fin 3 × Fin 3}
+private lemma ValidGrid.box_inj {G : Grid} (hG : ValidGrid G) {br bc : Fin 3} {p₁ p₂ : Fin 3 × Fin 3}
     (h : G (boxCell br bc p₁) = G (boxCell br bc p₂)) : p₁ = p₂ :=
   (hG.box_bijective br bc).1 h
 
-lemma ValidGrid.row_surj {G : Grid} (hG : ValidGrid G) (r : Coord) (v : Digit) :
+private lemma ValidGrid.row_surj {G : Grid} (hG : ValidGrid G) (r : Coord) (v : Digit) :
     ∃ c : Coord, G (r, c) = v :=
   (hG.row_bijective r).2 v
 
-lemma ValidGrid.col_surj {G : Grid} (hG : ValidGrid G) (c : Coord) (v : Digit) :
+private lemma ValidGrid.col_surj {G : Grid} (hG : ValidGrid G) (c : Coord) (v : Digit) :
     ∃ r : Coord, G (r, c) = v :=
   (hG.col_bijective c).2 v
 
-lemma ValidGrid.box_surj {G : Grid} (hG : ValidGrid G) (br bc : Fin 3) (v : Digit) :
+private lemma ValidGrid.box_surj {G : Grid} (hG : ValidGrid G) (br bc : Fin 3) (v : Digit) :
     ∃ p : Fin 3 × Fin 3, G (boxCell br bc p) = v :=
   (hG.box_bijective br bc).2 v
 
@@ -200,15 +204,15 @@ noncomputable def minClues : ℕ := by
   classical
   exact Nat.find exists_unique_puzzle
 
-theorem minClues_spec : HasUniquePuzzleOfSize minClues := by
+private theorem minClues_spec : HasUniquePuzzleOfSize minClues := by
   classical
   exact Nat.find_spec exists_unique_puzzle
 
-theorem minClues_le {k : ℕ} (hk : HasUniquePuzzleOfSize k) : minClues ≤ k := by
+private theorem minClues_le {k : ℕ} (hk : HasUniquePuzzleOfSize k) : minClues ≤ k := by
   classical
   exact Nat.find_min' exists_unique_puzzle hk
 
-theorem le_minClues {k : ℕ} (h : ∀ m : ℕ, m < k → ¬ HasUniquePuzzleOfSize m) : k ≤ minClues := by
+private theorem le_minClues {k : ℕ} (h : ∀ m : ℕ, m < k → ¬ HasUniquePuzzleOfSize m) : k ≤ minClues := by
   by_contra hlt
   push_neg at hlt
   exact h minClues hlt minClues_spec

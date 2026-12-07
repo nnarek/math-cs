@@ -1,4 +1,8 @@
-import MathCS.FindingRandomParticle.DiscreteFinite.«1Person».ProblemStatement
+module
+
+public import MathCS.FindingRandomParticle.DiscreteFinite.«1Person».ProblemStatement
+
+@[expose] public section
 
 /-!
 # Dynamic Programming Algorithm for Finding a Random Particle on `ℤ`
@@ -43,17 +47,17 @@ def Side.pos (l r : ℤ) : Side → ℤ
 def remainingCells (L R l r : ℤ) : ℕ :=
   (l - L).toNat + (R - r).toNat
 
-lemma remainingCells_eq_zero_iff {L R l r : ℤ} (hl : L ≤ l) (hr : r ≤ R) :
+private lemma remainingCells_eq_zero_iff {L R l r : ℤ} (hl : L ≤ l) (hr : r ≤ R) :
     remainingCells L R l r = 0 ↔ l = L ∧ r = R := by
   unfold remainingCells
   omega
 
-lemma remainingCells_dec_left {L R l r : ℤ} (hl : L < l) (hr : r ≤ R) :
+private lemma remainingCells_dec_left {L R l r : ℤ} (hl : L < l) (hr : r ≤ R) :
     remainingCells L R (l - 1) r + 1 = remainingCells L R l r := by
   unfold remainingCells
   omega
 
-lemma remainingCells_dec_right {L R l r : ℤ} (hl : L ≤ l) (hr : r < R) :
+private lemma remainingCells_dec_right {L R l r : ℤ} (hl : L ≤ l) (hr : r < R) :
     remainingCells L R l (r + 1) + 1 = remainingCells L R l r := by
   unfold remainingCells
   omega

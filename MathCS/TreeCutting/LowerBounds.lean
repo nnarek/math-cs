@@ -1,7 +1,12 @@
-import MathCS.TreeCutting.ProblemStatement
-import Mathlib.Analysis.SpecialFunctions.ExpDeriv
-import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
-import Mathlib.Order.LiminfLimsup
+module
+
+public import MathCS.TreeCutting.ProblemStatement
+import all MathCS.TreeCutting.ProblemStatement
+public import Mathlib.Analysis.SpecialFunctions.ExpDeriv
+public import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
+public import Mathlib.Order.LiminfLimsup
+
+@[expose] public section
 
 /-!
 # Lower Bounds for `T(n × n)`: Backward-Flow Duality, Superadditivity, and Laplace–Bathtub Bounds

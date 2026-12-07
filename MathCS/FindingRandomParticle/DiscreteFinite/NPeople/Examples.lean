@@ -1,4 +1,8 @@
-import MathCS.FindingRandomParticle.DiscreteFinite.NPeople.OptimalSolver
+module
+
+public import MathCS.FindingRandomParticle.DiscreteFinite.NPeople.OptimalSolver
+
+@[expose] public section
 
 /-!
 # Concrete Verified Examples for N-Person 1D Particle Search

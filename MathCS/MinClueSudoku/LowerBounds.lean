@@ -1,5 +1,10 @@
-import MathCS.MinClueSudoku.ProblemStatement
-import Mathlib.GroupTheory.Perm.Basic
+module
+
+public import MathCS.MinClueSudoku.ProblemStatement
+import all MathCS.MinClueSudoku.ProblemStatement
+public import Mathlib.GroupTheory.Perm.Basic
+
+@[expose] public section
 
 /-!
 # Structural Theory and Unconditional Lower Bounds for Minimum-Clue Sudoku
@@ -261,17 +266,17 @@ def SudokuSym.transpose : SudokuSym where
     · intro br bc
       exact (hG.box_bijective bc br).comp (Equiv.prodComm (Fin 3) (Fin 3)).bijective
 
-lemma applySymGrid_symm_left (g : SudokuSym) (G : Grid) :
+private lemma applySymGrid_symm_left (g : SudokuSym) (G : Grid) :
     applySymGrid g.symm (applySymGrid g G) = G := by
   funext rc
   simp [applySymGrid, SudokuSym.symm]
 
-lemma applySymGrid_symm_right (g : SudokuSym) (G : Grid) :
+private lemma applySymGrid_symm_right (g : SudokuSym) (G : Grid) :
     applySymGrid g (applySymGrid g.symm G) = G := by
   funext rc
   simp [applySymGrid, SudokuSym.symm]
 
-lemma applySymPuzzle_symm_left (g : SudokuSym) (P : Puzzle) :
+private lemma applySymPuzzle_symm_left (g : SudokuSym) (P : Puzzle) :
     applySymPuzzle g.symm (applySymPuzzle g P) = P := by
   funext rc
   simp [applySymPuzzle, SudokuSym.symm, Option.map_map]

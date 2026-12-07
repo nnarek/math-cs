@@ -1,11 +1,15 @@
-import Mathlib.Data.Int.Basic
-import Mathlib.Data.Real.Basic
-import Mathlib.Data.ENNReal.Basic
-import Mathlib.Data.ENNReal.Operations
-import Mathlib.Data.Fintype.Basic
-import Mathlib.Data.Finset.Basic
-import Mathlib.Algebra.BigOperators.Group.Finset.Basic
-import Mathlib.Tactic
+module
+
+public import Mathlib.Data.Int.Basic
+public import Mathlib.Data.Real.Basic
+public import Mathlib.Data.ENNReal.Basic
+public import Mathlib.Data.ENNReal.Operations
+public import Mathlib.Data.Fintype.Basic
+public import Mathlib.Data.Finset.Basic
+public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+public import Mathlib.Tactic
+
+@[expose] public section
 
 /-!
 # Alpern's Symmetric Rendezvous Problem on the Line

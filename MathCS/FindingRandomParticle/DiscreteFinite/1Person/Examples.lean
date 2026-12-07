@@ -1,4 +1,9 @@
-import MathCS.FindingRandomParticle.DiscreteFinite.«1Person».Optimality
+module
+
+public import MathCS.FindingRandomParticle.DiscreteFinite.«1Person».Optimality
+import all Init.Data.Range.Basic
+
+@[expose] public section
 
 /-!
 # Verified Concrete Examples for Finding a Random Particle on `ℤ`

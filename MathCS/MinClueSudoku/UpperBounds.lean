@@ -1,4 +1,9 @@
-import MathCS.MinClueSudoku.ProblemStatement
+module
+
+public import MathCS.MinClueSudoku.ProblemStatement
+import all MathCS.MinClueSudoku.ProblemStatement
+
+@[expose] public section
 
 /-!
 # Upper Bound (`minClues ≤ 17`) via a Formally Verified 17-Clue Sudoku
@@ -38,18 +43,18 @@ def boardToPuzzle (b : Board) : Puzzle :=
 def boardSet (b : Board) (r c : Coord) (v : Digit) : Board :=
   b.set (r.val * 9 + c.val) (some v)
 
-lemma boardSet_length (b : Board) (r c : Coord) (v : Digit) :
+private lemma boardSet_length (b : Board) (r c : Coord) (v : Digit) :
     (boardSet b r c v).length = b.length :=
   List.length_set
 
-lemma cell_idx_lt (r c : Coord) : r.val * 9 + c.val < 81 := by
+private lemma cell_idx_lt (r c : Coord) : r.val * 9 + c.val < 81 := by
   omega
 
-lemma cell_idx_inj {r₁ c₁ r₂ c₂ : Coord}
+private lemma cell_idx_inj {r₁ c₁ r₂ c₂ : Coord}
     (h : r₁.val * 9 + c₁.val = r₂.val * 9 + c₂.val) : (r₁, c₁) = (r₂, c₂) := by
   ext <;> dsimp only <;> omega
 
-lemma boardToPuzzle_set {b : Board} (hlen : b.length = 81) (r c : Coord) (v : Digit) (rc : Cell) :
+private lemma boardToPuzzle_set {b : Board} (hlen : b.length = 81) (r c : Coord) (v : Digit) (rc : Cell) :
     boardToPuzzle (boardSet b r c v) rc =
       if rc = (r, c) then some v else boardToPuzzle b rc := by
   unfold boardToPuzzle boardSet
@@ -84,7 +89,7 @@ def seenInBoxOther (b : Board) (r c : Coord) (v : Digit) : Bool :=
 def peerSees (b : Board) (r c : Coord) (v : Digit) : Bool :=
   seenInRowOther b r c v || seenInColOther b r c v || seenInBoxOther b r c v
 
-lemma ne_of_peerSees {b : Board} {G : Grid} {r c : Coord} {v : Digit}
+private lemma ne_of_peerSees {b : Board} {G : Grid} {r c : Coord} {v : Digit}
     (hG : ValidGrid G) (hExt : Extends (boardToPuzzle b) G)
     (hSeen : peerSees b r c v = true) : G (r, c) ≠ v := by
   simp only [peerSees, Bool.or_eq_true] at hSeen
@@ -117,7 +122,7 @@ def ruledOut (b : Board) (r c : Coord) (v : Digit) : Bool :=
   | some u => u != v
   | none => peerSees b r c v
 
-lemma ne_of_ruledOut {b : Board} {G : Grid} {r c : Coord} {v : Digit}
+private lemma ne_of_ruledOut {b : Board} {G : Grid} {r c : Coord} {v : Digit}
     (hG : ValidGrid G) (hExt : Extends (boardToPuzzle b) G)
     (hOut : ruledOut b r c v = true) : G (r, c) ≠ v := by
   unfold ruledOut at hOut
@@ -161,11 +166,11 @@ def applyStep (b : Board) : DeductiveStep → Board
   | .hiddenCol r c v => boardSet b r c v
   | .hiddenBox r c v => boardSet b r c v
 
-lemma applyStep_length (b : Board) (s : DeductiveStep) :
+private lemma applyStep_length (b : Board) (s : DeductiveStep) :
     (applyStep b s).length = b.length := by
   cases s <;> exact boardSet_length _ _ _ _
 
-lemma validStep_forces {b : Board} {s : DeductiveStep} {G : Grid}
+private lemma validStep_forces {b : Board} {s : DeductiveStep} {G : Grid}
     (hG : ValidGrid G) (hExt : Extends (boardToPuzzle b) G)
     (hOk : validStep b s = true) :
     match s with
@@ -204,7 +209,7 @@ lemma validStep_forces {b : Board} {s : DeductiveStep} {G : Grid}
       exact hp
     · exact False.elim (ne_of_ruledOut hG hExt hout hp)
 
-lemma validStep_sound {b : Board} {s : DeductiveStep} {G : Grid}
+private lemma validStep_sound {b : Board} {s : DeductiveStep} {G : Grid}
     (hlen : b.length = 81) (hG : ValidGrid G) (hExt : Extends (boardToPuzzle b) G)
     (hOk : validStep b s = true) :
     Extends (boardToPuzzle (applyStep b s)) G := by
@@ -230,7 +235,7 @@ def runSteps : Board → List DeductiveStep → Board
   | b, [] => b
   | b, s :: rest => runSteps (applyStep b s) rest
 
-lemma checkSteps_sound {b : Board} {steps : List DeductiveStep} {G : Grid}
+private lemma checkSteps_sound {b : Board} {steps : List DeductiveStep} {G : Grid}
     (hlen : b.length = 81) (hG : ValidGrid G) (hExt : Extends (boardToPuzzle b) G)
     (hOk : checkSteps b steps = true) :
     Extends (boardToPuzzle (runSteps b steps)) G := by
@@ -348,21 +353,21 @@ def proofSteps17 : List DeductiveStep :=
   .naked 7 8 2
 ]
 
-theorem puzzle17Board_length : puzzle17Board.length = 81 := by decide
+private theorem puzzle17Board_length : puzzle17Board.length = 81 := by decide
 
-theorem puzzle17_clueCount : clueCount puzzle17 = 17 := by decide
+private theorem puzzle17_clueCount : clueCount puzzle17 = 17 := by decide
 
-lemma solution17_row_inj : ∀ r : Coord, Function.Injective (fun c : Coord => solution17 (r, c)) := by
+private lemma solution17_row_inj : ∀ r : Coord, Function.Injective (fun c : Coord => solution17 (r, c)) := by
   decide
 
-lemma solution17_col_inj : ∀ c : Coord, Function.Injective (fun r : Coord => solution17 (r, c)) := by
+private lemma solution17_col_inj : ∀ c : Coord, Function.Injective (fun r : Coord => solution17 (r, c)) := by
   decide
 
-lemma solution17_box_inj :
+private lemma solution17_box_inj :
     ∀ (br bc : Fin 3), Function.Injective (fun p : Fin 3 × Fin 3 => solution17 (boxCell br bc p)) := by
   decide
 
-theorem solution17_valid : ValidGrid solution17 := by
+private theorem solution17_valid : ValidGrid solution17 := by
   refine ⟨?_, ?_, ?_⟩
   · intro r
     exact ⟨solution17_row_inj r, Finite.injective_iff_surjective.mp (solution17_row_inj r)⟩
@@ -372,14 +377,14 @@ theorem solution17_valid : ValidGrid solution17 := by
     exact ⟨solution17_box_inj br bc,
       (Fintype.bijective_iff_injective_and_card _).mpr ⟨solution17_box_inj br bc, by decide⟩ |>.2⟩
 
-theorem puzzle17_extends : Extends puzzle17 solution17 := by
+private theorem puzzle17_extends : Extends puzzle17 solution17 := by
   unfold Extends
   decide
 
-theorem proofSteps17_valid : checkSteps puzzle17Board proofSteps17 = true := by
+private theorem proofSteps17_valid : checkSteps puzzle17Board proofSteps17 = true := by
   decide
 
-theorem proofSteps17_complete :
+private theorem proofSteps17_complete :
     ∀ rc : Cell, boardToPuzzle (runSteps puzzle17Board proofSteps17) rc = some (solution17 rc) := by
   decide
 

@@ -1,6 +1,11 @@
-import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.ProblemStatement
-import Mathlib.Data.Finset.Lattice.Fold
-import Mathlib.Tactic
+module
+
+public import MathCS.ChoosingNumberOFDicesInMonopolyFinalState.ProblemStatement
+import all MathCS.ChoosingNumberOFDicesInMonopolyFinalState.ProblemStatement
+public import Mathlib.Data.Finset.Lattice.Fold
+public import Mathlib.Tactic
+
+@[expose] public section
 
 /-!
 # Contraction, Uniqueness, and Global Optimality of Stationary Policies

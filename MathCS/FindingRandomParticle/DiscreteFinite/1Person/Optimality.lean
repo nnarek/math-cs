@@ -1,4 +1,10 @@
-import MathCS.FindingRandomParticle.DiscreteFinite.«1Person».DynamicProgramming
+module
+
+public import MathCS.FindingRandomParticle.DiscreteFinite.«1Person».DynamicProgramming
+import all MathCS.FindingRandomParticle.DiscreteFinite.«1Person».ProblemStatement
+import all MathCS.FindingRandomParticle.DiscreteFinite.«1Person».DynamicProgramming
+
+@[expose] public section
 
 /-!
 # Exact Optimality of the Backward DP and Zigzag Turning-Point Strategy
@@ -64,7 +70,7 @@ lemma dpValFuel_right_le {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (k : �
       · exact le_trans (min_le_left _ _) (by linarith)
       · exact le_trans (min_le_right _ _) (by linarith)
 
-lemma dpValFuel_left_le {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (k : ℕ) {l r : ℤ}
+private lemma dpValFuel_left_le {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (k : ℕ) {l r : ℤ}
     (hlr : l ≤ r) :
     dpValFuel D k l r .left ≤ ((r - l : ℤ) : ℚ) * remProb D l r + dpValFuel D k l r .right := by
   have hQ : 0 ≤ remProb D l r := remProb_nonneg D l r
@@ -111,7 +117,7 @@ def potential {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (l r pos : ℤ) : 
   min ((|pos - l| : ℤ) * remProb D l r + dpValState D l r .left)
       ((|pos - r| : ℤ) * remProb D l r + dpValState D l r .right)
 
-lemma potential_at_left {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r : ℤ} (hlr : l ≤ r) :
+private lemma potential_at_left {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r : ℤ} (hlr : l ≤ r) :
     potential D l r l = dpValState D l r .left := by
   unfold potential
   have h1 : (|l - l| : ℤ) = 0 := by simp
@@ -120,7 +126,7 @@ lemma potential_at_left {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r : �
   simp only [Int.cast_zero, zero_mul, zero_add]
   exact min_eq_left (dpValState_left_le D hlr)
 
-lemma potential_at_right {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r : ℤ} (hlr : l ≤ r) :
+private lemma potential_at_right {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r : ℤ} (hlr : l ≤ r) :
     potential D l r r = dpValState D l r .right := by
   unfold potential
   have h1 : (|r - l| : ℤ) = r - l := abs_of_nonneg (by omega)
@@ -129,7 +135,7 @@ lemma potential_at_right {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r : 
   simp only [Int.cast_zero, zero_mul, zero_add]
   exact min_eq_right (dpValState_right_le D hlr)
 
-lemma potential_eq_zero_of_covered {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r pos : ℤ}
+private lemma potential_eq_zero_of_covered {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r pos : ℤ}
     (hl : l = leftBound bounds) (hr : r = rightBound bounds) :
     potential D l r pos = 0 := by
   subst hl; subst hr
@@ -140,7 +146,7 @@ lemma potential_eq_zero_of_covered {bounds : ℤ × ℤ} (D : DiscreteDist bound
     simp [remainingCells]
   simp [potential, dpValState, hk, dpValFuel, hQ]
 
-lemma potential_step_stay {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (l r pos : ℤ) (s : Step) :
+private lemma potential_step_stay {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (l r pos : ℤ) (s : Step) :
     potential D l r pos ≤ remProb D l r + potential D l r (pos + s.toInt) := by
   have hQ : 0 ≤ remProb D l r := remProb_nonneg D l r
   have hstep : |s.toInt| = 1 := by cases s <;> decide
@@ -164,7 +170,7 @@ lemma potential_step_stay {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (l r p
     have := mul_le_mul_of_nonneg_right hdr hQ
     linarith
 
-lemma dpValState_expand_left {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r : ℤ}
+private lemma dpValState_expand_left {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r : ℤ}
     (hl : leftBound bounds < l) (hr : r ≤ rightBound bounds) :
     dpValState D l r .left ≤ remProb D l r + dpValState D (l - 1) r .left := by
   unfold dpValState
@@ -178,7 +184,7 @@ lemma dpValState_expand_left {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l 
   · rw [hcast, one_mul]
     exact min_le_left _ _
 
-lemma dpValState_expand_right {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r : ℤ}
+private lemma dpValState_expand_right {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r : ℤ}
     (hl : leftBound bounds ≤ l) (hr : r < rightBound bounds) :
     dpValState D l r .right ≤ remProb D l r + dpValState D l (r + 1) .right := by
   unfold dpValState
@@ -205,7 +211,7 @@ lemma remExpectedTime_cons_stay {bounds : ℤ × ℤ} (D : DiscreteDist bounds) 
   simp only [positions, firstHitAux, hne, ↓reduceIte, Nat.cast_add, Nat.cast_one]
   ring
 
-lemma remExpectedTime_cons_expand_left {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r : ℤ}
+private lemma remExpectedTime_cons_expand_left {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r : ℤ}
     (hlr : l ≤ r) (ss : List Step) :
     remExpectedTime D l r l (.left :: ss) =
       remProb D l r + remExpectedTime D (l - 1) r (l - 1) ss := by
@@ -230,7 +236,7 @@ lemma remExpectedTime_cons_expand_left {bounds : ℤ × ℤ} (D : DiscreteDist b
     cases ss <;> simp [positions, firstHitAux]
   simp [hhit]
 
-lemma remExpectedTime_cons_expand_right {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r : ℤ}
+private lemma remExpectedTime_cons_expand_right {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r : ℤ}
     (hlr : l ≤ r) (ss : List Step) :
     remExpectedTime D l r r (.right :: ss) =
       remProb D l r + remExpectedTime D l (r + 1) (r + 1) ss := by
@@ -409,7 +415,7 @@ lemma positions_replicate_right_dropLast_not_mem (pos : ℤ) (n : ℕ) (x : ℤ)
     rw [List.dropLast_cons_of_ne_nil hne, List.mem_cons, not_or]
     refine ⟨by omega, ih (pos + 1) (by omega)⟩
 
-lemma positions_replicate_left_dropLast_not_mem (pos : ℤ) (n : ℕ) (x : ℤ)
+private lemma positions_replicate_left_dropLast_not_mem (pos : ℤ) (n : ℕ) (x : ℤ)
     (hx : pos < x ∨ x ≤ pos - (n : ℤ)) :
     x ∉ (positions pos (List.replicate n Step.left)).dropLast := by
   induction n generalizing pos with
@@ -421,13 +427,13 @@ lemma positions_replicate_left_dropLast_not_mem (pos : ℤ) (n : ℕ) (x : ℤ)
     rw [List.dropLast_cons_of_ne_nil hne, List.mem_cons, not_or]
     refine ⟨by omega, ih (pos + -1) (by omega)⟩
 
-lemma length_positions (start : ℤ) (w : List Step) :
+private lemma length_positions (start : ℤ) (w : List Step) :
     (positions start w).length = w.length + 1 := by
   induction w generalizing start with
   | nil => simp [positions]
   | cons s ss ih => simp [positions, ih]
 
-lemma remExpectedTime_segment_right {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r pos : ℤ}
+private lemma remExpectedTime_segment_right {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r pos : ℤ}
     (hlp : l ≤ pos) (hpr : pos ≤ r) (rest : List Step) :
     remExpectedTime D l r pos (segmentSteps pos (r + 1) ++ rest) =
       ((r + 1 - pos : ℤ) : ℚ) * remProb D l r + remExpectedTime D l (r + 1) (r + 1) rest := by
@@ -468,7 +474,7 @@ lemma remExpectedTime_segment_right {bounds : ℤ × ℤ} (D : DiscreteDist boun
   rw [firstHitAux_append_of_not_mem x _ _ hnotmem, hlen, Nat.cast_add, hnat]
   ring
 
-lemma remExpectedTime_segment_left {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r pos : ℤ}
+private lemma remExpectedTime_segment_left {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r pos : ℤ}
     (hlp : l ≤ pos) (hpr : pos ≤ r) (rest : List Step) :
     remExpectedTime D l r pos (segmentSteps pos (l - 1) ++ rest) =
       ((pos - (l - 1) : ℤ) : ℚ) * remProb D l r + remExpectedTime D (l - 1) r (l - 1) rest := by
@@ -509,7 +515,7 @@ lemma remExpectedTime_segment_left {bounds : ℤ × ℤ} (D : DiscreteDist bound
   rw [firstHitAux_append_of_not_mem x _ _ hnotmem, hlen, Nat.cast_add, hnat]
   ring
 
-lemma dpWalkFuel_covers_and_exact {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (k : ℕ) :
+private lemma dpWalkFuel_covers_and_exact {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (k : ℕ) :
     ∀ (l r : ℤ) (side : Side),
       leftBound bounds ≤ l → l ≤ r → r ≤ rightBound bounds →
       remainingCells (leftBound bounds) (rightBound bounds) l r = k →
@@ -625,7 +631,7 @@ def ValidMoves (cur : ℤ) : List (Side × ℤ) → Prop
   | (.left, t) :: rest => t < cur ∧ ValidMoves t rest
   | (.right, t) :: rest => cur < t ∧ ValidMoves t rest
 
-lemma walkFromWaypointsAux_compressMoves (ms : List (Side × ℤ)) :
+private lemma walkFromWaypointsAux_compressMoves (ms : List (Side × ℤ)) :
     ∀ cur : ℤ, ValidMoves cur ms →
       walkFromWaypointsAux cur (compressMoves ms) = walkFromMovesAux cur ms := by
   induction ms with
@@ -666,7 +672,7 @@ lemma walkFromWaypointsAux_compressMoves (ms : List (Side × ℤ)) :
           rcases hval with ⟨_, hrest⟩
           simp only [walkFromWaypointsAux, walkFromMovesAux, ih x1 hrest]
 
-lemma dpWalkFuel_eq_walkFromMoves_and_valid {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (k : ℕ) :
+private lemma dpWalkFuel_eq_walkFromMoves_and_valid {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (k : ℕ) :
     ∀ (l r : ℤ) (side : Side), l ≤ r →
       walkFromMovesAux (side.pos l r) (dpMovesFuel D k l r side) = dpWalkFuel D k l r side ∧
       ValidMoves (side.pos l r) (dpMovesFuel D k l r side) := by

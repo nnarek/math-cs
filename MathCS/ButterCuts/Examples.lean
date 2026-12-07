@@ -1,7 +1,11 @@
-import MathCS.ButterCuts.ProblemStatement
-import MathCS.ButterCuts.LinearCuts
-import MathCS.ButterCuts.CurvedCuts
-import Mathlib.Analysis.Real.Pi.Bounds
+module
+
+public import MathCS.ButterCuts.ProblemStatement
+public import MathCS.ButterCuts.LinearCuts
+public import MathCS.ButterCuts.CurvedCuts
+public import Mathlib.Analysis.Real.Pi.Bounds
+
+@[expose] public section
 
 /-!
 # Worked Examples: The `1 × 2 × 4` Rectangular Butter Block (`a = 4, b = 2, c = 1`)

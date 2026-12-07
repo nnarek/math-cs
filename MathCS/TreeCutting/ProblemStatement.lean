@@ -1,9 +1,13 @@
-import Mathlib.Analysis.SpecialFunctions.Log.Basic
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
-import Mathlib.Data.Finset.Card
-import Mathlib.Data.Int.Basic
-import Mathlib.Tactic
+module
+
+public import Mathlib.Analysis.SpecialFunctions.Log.Basic
+public import Mathlib.MeasureTheory.Integral.Bochner.Basic
+public import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
+public import Mathlib.Data.Finset.Card
+public import Mathlib.Data.Int.Basic
+public import Mathlib.Tactic
+
+@[expose] public section
 
 /-!
 # Optimal Tree-Cutting Time on a 2D Square Grid: Problem Statement
@@ -56,9 +60,9 @@ def mooreOffsets : Finset Cell :=
 def mooreNeighbors (u : Cell) : Finset Cell :=
   mooreOffsets.image (fun d => (u.1 + d.1, u.2 + d.2))
 
-lemma card_mooreOffsets : mooreOffsets.card = 8 := by decide
+private lemma card_mooreOffsets : mooreOffsets.card = 8 := by decide
 
-lemma card_mooreNeighbors (u : Cell) : (mooreNeighbors u).card = 8 := by
+private lemma card_mooreNeighbors (u : Cell) : (mooreNeighbors u).card = 8 := by
   unfold mooreNeighbors
   rw [Finset.card_image_of_injective]
   · exact card_mooreOffsets
@@ -66,14 +70,14 @@ lemma card_mooreNeighbors (u : Cell) : (mooreNeighbors u).card = 8 := by
     simp only [Prod.mk.injEq] at h
     ext <;> omega
 
-lemma mooreAdj_symm {u v : Cell} (h : mooreAdj u v) : mooreAdj v u := by
+private lemma mooreAdj_symm {u v : Cell} (h : mooreAdj u v) : mooreAdj v u := by
   refine ⟨h.1.symm, ?_⟩
   have h1 : |v.1 - u.1| = |u.1 - v.1| := abs_sub_comm v.1 u.1
   have h2 : |v.2 - u.2| = |u.2 - v.2| := abs_sub_comm v.2 u.2
   rw [h1, h2]
   exact h.2
 
-lemma mem_mooreNeighbors_iff (u v : Cell) : v ∈ mooreNeighbors u ↔ mooreAdj u v := by
+private lemma mem_mooreNeighbors_iff (u v : Cell) : v ∈ mooreNeighbors u ↔ mooreAdj u v := by
   constructor
   · intro hv
     simp only [mooreNeighbors, mooreOffsets, Finset.mem_image, Finset.mem_insert,
@@ -118,7 +122,7 @@ def rectGrid (m n : ℕ) : Finset Cell :=
 def squareGrid (n : ℕ) : Finset Cell :=
   rectGrid n n
 
-lemma mem_rectGrid {m n : ℕ} {c : Cell} :
+private lemma mem_rectGrid {m n : ℕ} {c : Cell} :
     c ∈ rectGrid m n ↔ (0 ≤ c.1 ∧ c.1 < m) ∧ (0 ≤ c.2 ∧ c.2 < n) := by
   simp only [rectGrid, Finset.product_eq_sprod, Finset.mem_image, Finset.mem_product,
     Finset.mem_range]
@@ -137,7 +141,7 @@ lemma mem_rectGrid {m n : ℕ} {c : Cell} :
       omega
     · ext <;> simp [Int.toNat_of_nonneg, hx0, hy0]
 
-lemma card_rectGrid (m n : ℕ) : (rectGrid m n).card = m * n := by
+private lemma card_rectGrid (m n : ℕ) : (rectGrid m n).card = m * n := by
   unfold rectGrid
   rw [Finset.card_image_of_injective]
   · simp [Finset.card_product]
@@ -145,7 +149,7 @@ lemma card_rectGrid (m n : ℕ) : (rectGrid m n).card = m * n := by
     simp only [Prod.mk.injEq, Int.natCast_inj] at h
     exact Prod.ext h.1 h.2
 
-lemma card_squareGrid (n : ℕ) : (squareGrid n).card = n * n :=
+private lemma card_squareGrid (n : ℕ) : (squareGrid n).card = n * n :=
   card_rectGrid n n
 
 /-- The exterior boundary of `S`: empty cells outside `S` that are 8-adjacent to at least one tree in `S`. -/
@@ -181,13 +185,13 @@ structure ValidSchedule (S : Finset Cell) where
 noncomputable def makespan {S : Finset Cell} (sched : ValidSchedule S) : ℝ :=
   if h : S.Nonempty then S.sup' h sched.deathTime else 0
 
-lemma deathTime_le_makespan {S : Finset Cell} (sched : ValidSchedule S) {v : Cell} (hv : v ∈ S) :
+private lemma deathTime_le_makespan {S : Finset Cell} (sched : ValidSchedule S) {v : Cell} (hv : v ∈ S) :
     sched.deathTime v ≤ makespan sched := by
   have hne : S.Nonempty := ⟨v, hv⟩
   simp only [makespan, dif_pos hne]
   exact Finset.le_sup' sched.deathTime hv
 
-lemma makespan_nonneg {S : Finset Cell} (sched : ValidSchedule S) : 0 ≤ makespan sched := by
+private lemma makespan_nonneg {S : Finset Cell} (sched : ValidSchedule S) : 0 ≤ makespan sched := by
   by_cases h : S.Nonempty
   · rcases h with ⟨v, hv⟩
     exact le_trans (sched.deathTime_nonneg v) (deathTime_le_makespan sched hv)
@@ -205,7 +209,7 @@ noncomputable def T_rect (m n : ℕ) : ℝ :=
 noncomputable def T_square (n : ℕ) : ℝ :=
   optTime (squareGrid n)
 
-lemma optTime_bddBelow (S : Finset Cell) :
+private lemma optTime_bddBelow (S : Finset Cell) :
     BddBelow { T : ℝ | ∃ sched : ValidSchedule S, makespan sched ≤ T } := by
   refine ⟨0, ?_⟩
   rintro T ⟨sched, hT⟩

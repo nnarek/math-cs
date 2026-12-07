@@ -1,4 +1,8 @@
-import MathCS.FindingRandomParticle.DiscreteFinite.«2People».SyncRoundDP
+module
+
+public import MathCS.FindingRandomParticle.DiscreteFinite.«2People».SyncRoundDP
+
+@[expose] public section
 
 /-!
 # Asynchronous & Partial-Retreat Ray-Wave Solver (`WaveSearch`)

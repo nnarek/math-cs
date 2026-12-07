@@ -1,7 +1,11 @@
-import Mathlib.Data.Finset.Card
-import Mathlib.Data.Int.Basic
-import Mathlib.Data.Int.Interval
-import Mathlib.Tactic
+module
+
+public import Mathlib.Data.Finset.Card
+public import Mathlib.Data.Int.Basic
+public import Mathlib.Data.Int.Interval
+public import Mathlib.Tactic
+
+@[expose] public section
 
 /-!
 # Finding a Random Particle on the Integer Line: Problem Statement
@@ -50,19 +54,19 @@ def leftBound (bounds : ℤ × ℤ) : ℤ := min bounds.1 0
 /-- Right boundary of the effective search interval `[min a 0, max b 0]` containing the origin `0`. -/
 def rightBound (bounds : ℤ × ℤ) : ℤ := max bounds.2 0
 
-lemma leftBound_le_zero (bounds : ℤ × ℤ) : leftBound bounds ≤ 0 :=
+private lemma leftBound_le_zero (bounds : ℤ × ℤ) : leftBound bounds ≤ 0 :=
   min_le_right bounds.1 0
 
-lemma zero_le_rightBound (bounds : ℤ × ℤ) : 0 ≤ rightBound bounds :=
+private lemma zero_le_rightBound (bounds : ℤ × ℤ) : 0 ≤ rightBound bounds :=
   le_max_right bounds.2 0
 
-lemma leftBound_le_fst (bounds : ℤ × ℤ) : leftBound bounds ≤ bounds.1 :=
+private lemma leftBound_le_fst (bounds : ℤ × ℤ) : leftBound bounds ≤ bounds.1 :=
   min_le_left bounds.1 0
 
-lemma snd_le_rightBound (bounds : ℤ × ℤ) : bounds.2 ≤ rightBound bounds :=
+private lemma snd_le_rightBound (bounds : ℤ × ℤ) : bounds.2 ≤ rightBound bounds :=
   le_max_left bounds.2 0
 
-lemma leftBound_le_rightBound (bounds : ℤ × ℤ) : leftBound bounds ≤ rightBound bounds :=
+private lemma leftBound_le_rightBound (bounds : ℤ × ℤ) : leftBound bounds ≤ rightBound bounds :=
   le_trans (leftBound_le_zero bounds) (zero_le_rightBound bounds)
 
 /-- A single unit step on `ℤ`: `left` (`-1`) or `right` (`+1`). -/
@@ -91,12 +95,12 @@ def endPos (start : ℤ) : List Step → ℤ
   | [] => start
   | s :: ss => endPos (start + s.toInt) ss
 
-lemma mem_positions_self (start : ℤ) (w : List Step) : start ∈ positions start w := by
+private lemma mem_positions_self (start : ℤ) (w : List Step) : start ∈ positions start w := by
   cases w with
   | nil => simp [positions]
   | cons s ss => simp [positions]
 
-lemma positions_append (start : ℤ) (w₁ w₂ : List Step) :
+private lemma positions_append (start : ℤ) (w₁ w₂ : List Step) :
     positions start (w₁ ++ w₂) = (positions start w₁).dropLast ++ positions (endPos start w₁) w₂ := by
   induction w₁ generalizing start with
   | nil => simp [positions, endPos]
@@ -114,12 +118,12 @@ def Covers (bounds : ℤ × ℤ) (w : List Step) : Prop :=
 def CoversOutside (bounds : ℤ × ℤ) (l r pos : ℤ) (w : List Step) : Prop :=
   ∀ x : ℤ, bounds.1 ≤ x → x ≤ bounds.2 → (x < l ∨ r < x) → x ∈ positions pos w
 
-lemma coversOutside_zero_of_covers {bounds : ℤ × ℤ} {w : List Step} (h : Covers bounds w) :
+private lemma coversOutside_zero_of_covers {bounds : ℤ × ℤ} {w : List Step} (h : Covers bounds w) :
     CoversOutside bounds 0 0 0 w := by
   intro x h1 h2 _
   exact h x h1 h2
 
-lemma covers_of_coversOutside_zero {bounds : ℤ × ℤ} {w : List Step}
+private lemma covers_of_coversOutside_zero {bounds : ℤ × ℤ} {w : List Step}
     (h : CoversOutside bounds 0 0 0 w) : Covers bounds w := by
   intro x h1 h2
   by_cases hx : x = 0
@@ -135,11 +139,11 @@ def firstHitAux (x : ℤ) : List ℤ → ℕ
 def hitTime (w : List Step) (x : ℤ) : ℕ :=
   firstHitAux x (positions 0 w)
 
-lemma hitTime_zero (w : List Step) : hitTime w 0 = 0 := by
+private lemma hitTime_zero (w : List Step) : hitTime w 0 = 0 := by
   unfold hitTime
   cases w <;> simp [positions, firstHitAux]
 
-lemma firstHitAux_append_of_not_mem (x : ℤ) (l₁ l₂ : List ℤ) (h : x ∉ l₁) :
+private lemma firstHitAux_append_of_not_mem (x : ℤ) (l₁ l₂ : List ℤ) (h : x ∉ l₁) :
     firstHitAux x (l₁ ++ l₂) = l₁.length + firstHitAux x l₂ := by
   induction l₁ with
   | nil => simp
@@ -158,11 +162,11 @@ def unsearched (bounds : ℤ × ℤ) (l r : ℤ) : Finset ℤ :=
 def remProb {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (l r : ℤ) : ℚ :=
   ∑ x ∈ unsearched bounds l r, D.prob x
 
-lemma remProb_nonneg {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (l r : ℤ) :
+private lemma remProb_nonneg {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (l r : ℤ) :
     0 ≤ remProb D l r :=
   Finset.sum_nonneg (fun x _ => D.nonneg x)
 
-lemma unsearched_eq_empty_of_covered {bounds : ℤ × ℤ} {l r : ℤ}
+private lemma unsearched_eq_empty_of_covered {bounds : ℤ × ℤ} {l r : ℤ}
     (hl : l ≤ leftBound bounds) (hr : rightBound bounds ≤ r) :
     unsearched bounds l r = ∅ := by
   ext x
@@ -173,7 +177,7 @@ lemma unsearched_eq_empty_of_covered {bounds : ℤ × ℤ} {l r : ℤ}
   have hb : bounds.2 ≤ rightBound bounds := snd_le_rightBound bounds
   omega
 
-lemma remProb_eq_zero_of_covered {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r : ℤ}
+private lemma remProb_eq_zero_of_covered {bounds : ℤ × ℤ} (D : DiscreteDist bounds) {l r : ℤ}
     (hl : l ≤ leftBound bounds) (hr : rightBound bounds ≤ r) :
     remProb D l r = 0 := by
   simp [remProb, unsearched_eq_empty_of_covered hl hr]
@@ -186,7 +190,7 @@ def expectedTime {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (w : List Step)
 def remExpectedTime {bounds : ℤ × ℤ} (D : DiscreteDist bounds) (l r pos : ℤ) (w : List Step) : ℚ :=
   ∑ x ∈ unsearched bounds l r, D.prob x * (firstHitAux x (positions pos w) : ℚ)
 
-lemma expectedTime_eq_remExpectedTime_zero {bounds : ℤ × ℤ} (D : DiscreteDist bounds)
+private lemma expectedTime_eq_remExpectedTime_zero {bounds : ℤ × ℤ} (D : DiscreteDist bounds)
     (w : List Step) : expectedTime D w = remExpectedTime D 0 0 0 w := by
   unfold expectedTime remExpectedTime unsearched
   rw [← Finset.sum_filter_add_sum_filter_not (Finset.Icc bounds.1 bounds.2)
@@ -211,7 +215,7 @@ def segmentSteps (cur target : ℤ) : List Step :=
   else
     List.replicate (cur - target).toNat Step.left
 
-lemma endPos_replicate_right (start : ℤ) (n : ℕ) :
+private lemma endPos_replicate_right (start : ℤ) (n : ℕ) :
     endPos start (List.replicate n Step.right) = start + (n : ℤ) := by
   induction n generalizing start with
   | zero => simp [endPos]
@@ -221,7 +225,7 @@ lemma endPos_replicate_right (start : ℤ) (n : ℕ) :
     push_cast
     ring
 
-lemma endPos_replicate_left (start : ℤ) (n : ℕ) :
+private lemma endPos_replicate_left (start : ℤ) (n : ℕ) :
     endPos start (List.replicate n Step.left) = start - (n : ℤ) := by
   induction n generalizing start with
   | zero => simp [endPos]
@@ -231,7 +235,7 @@ lemma endPos_replicate_left (start : ℤ) (n : ℕ) :
     push_cast
     ring
 
-lemma endPos_segmentSteps (cur target : ℤ) :
+private lemma endPos_segmentSteps (cur target : ℤ) :
     endPos cur (segmentSteps cur target) = target := by
   unfold segmentSteps
   split_ifs with h

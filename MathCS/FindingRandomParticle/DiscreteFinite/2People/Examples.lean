@@ -1,4 +1,9 @@
-import MathCS.FindingRandomParticle.DiscreteFinite.«2People».WaveSearch
+module
+
+public import MathCS.FindingRandomParticle.DiscreteFinite.«2People».WaveSearch
+import all Init.Data.Range.Basic
+
+@[expose] public section
 
 /-!
 # Verified Benchmark Examples for 2-Person Find-and-Return-to-0 Search

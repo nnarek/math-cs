@@ -1,6 +1,11 @@
-import MathCS.MinClueSudoku.ProblemStatement
-import MathCS.MinClueSudoku.UpperBounds
-import MathCS.MinClueSudoku.LowerBounds
+module
+
+public import MathCS.MinClueSudoku.ProblemStatement
+import all MathCS.MinClueSudoku.ProblemStatement
+public import MathCS.MinClueSudoku.UpperBounds
+public import MathCS.MinClueSudoku.LowerBounds
+
+@[expose] public section
 
 /-!
 # Minimality of 17-Clue Sudoku (`minClues = 17`)

@@ -1,6 +1,11 @@
-import MathCS.TreeCutting.ProblemStatement
-import Mathlib.Order.LiminfLimsup
-import Mathlib.Topology.Instances.Real.Lemmas
+module
+
+public import MathCS.TreeCutting.ProblemStatement
+import all MathCS.TreeCutting.ProblemStatement
+public import Mathlib.Order.LiminfLimsup
+public import Mathlib.Topology.Instances.Real.Lemmas
+
+@[expose] public section
 
 /-!
 # Upper Bounds for `T(n × n)` via the Exact `7/11` V-Wave Schedule
@@ -76,12 +81,12 @@ lemma vWave_worker_capacity_pos (x : ℤ) (hx : 1 ≤ x) :
   simp [vWaveDownWork, hne0, hx]
   norm_num
 
-lemma vWave_worker_capacity_neg1 :
+private lemma vWave_worker_capacity_neg1 :
     vWaveDownWork (-1) 1 + vWaveDownWork (-1) 0 + vWaveDownWork (-1) (-1) = 1 := by
   simp [vWaveDownWork]
   norm_num
 
-lemma vWave_worker_capacity_le_neg2 (x : ℤ) (hx : x ≤ -2) :
+private lemma vWave_worker_capacity_le_neg2 (x : ℤ) (hx : x ≤ -2) :
     vWaveDownWork x 1 + vWaveDownWork x 0 + vWaveDownWork x (-1) = 1 := by
   have hne0 : x ≠ 0 := by omega
   have hnot1 : ¬ (1 ≤ x) := by omega

@@ -1,6 +1,10 @@
-import MathCS.SymmetricRendezvous.ProblemStatement
-import MathCS.SymmetricRendezvous.LowerBounds
-import Mathlib.Tactic
+module
+
+public import MathCS.SymmetricRendezvous.ProblemStatement
+public import MathCS.SymmetricRendezvous.LowerBounds
+public import Mathlib.Tactic
+
+@[expose] public section
 
 /-!
 # Infinite-Horizon Self-Similar Bellman SDP & Disproof of `R^s = 4.25`

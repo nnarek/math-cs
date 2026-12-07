@@ -1,4 +1,9 @@
-import MathCS.FindingRandomParticle.DiscreteFinite.NPeople.ProblemStatement
+module
+
+public import MathCS.FindingRandomParticle.DiscreteFinite.NPeople.ProblemStatement
+import all MathCS.FindingRandomParticle.DiscreteFinite.NPeople.ProblemStatement
+
+@[expose] public section
 
 /-!
 # Grand Theorem A: Exact N-to-2 Envelope Reduction & Separated-Ray Optimality
@@ -39,7 +44,7 @@ def envLeftPos {N : ℕ} (Y : StrategyN N) (t : ℕ) : ℤ :=
 def envRightPos {N : ℕ} (Y : StrategyN N) (t : ℕ) : ℤ :=
   (List.finRange N).foldl (fun acc i => max acc (posAt (Y i) t)) 0
 
-lemma envLeftPos_nonpos {N : ℕ} (Y : StrategyN N) (t : ℕ) : envLeftPos Y t ≤ 0 := by
+private lemma envLeftPos_nonpos {N : ℕ} (Y : StrategyN N) (t : ℕ) : envLeftPos Y t ≤ 0 := by
   have h : ∀ (l : List (Fin N)) (acc : ℤ), acc ≤ 0 →
       l.foldl (fun a i => min a (posAt (Y i) t)) acc ≤ 0 := by
     intro l
@@ -48,7 +53,7 @@ lemma envLeftPos_nonpos {N : ℕ} (Y : StrategyN N) (t : ℕ) : envLeftPos Y t �
     | cons hd tl ih => intro acc ha; exact ih _ (le_trans (min_le_left _ _) ha)
   exact h (List.finRange N) 0 le_rfl
 
-lemma envRightPos_nonneg {N : ℕ} (Y : StrategyN N) (t : ℕ) : 0 ≤ envRightPos Y t := by
+private lemma envRightPos_nonneg {N : ℕ} (Y : StrategyN N) (t : ℕ) : 0 ≤ envRightPos Y t := by
   have h : ∀ (l : List (Fin N)) (acc : ℤ), 0 ≤ acc →
       0 ≤ l.foldl (fun a i => max a (posAt (Y i) t)) acc := by
     intro l
@@ -57,7 +62,7 @@ lemma envRightPos_nonneg {N : ℕ} (Y : StrategyN N) (t : ℕ) : 0 ≤ envRightP
     | cons hd tl ih => intro acc ha; exact ih _ (le_trans ha (le_max_left _ _))
   exact h (List.finRange N) 0 le_rfl
 
-lemma envLeftPos_le_agent {N : ℕ} (Y : StrategyN N) (t : ℕ) (i : Fin N) :
+private lemma envLeftPos_le_agent {N : ℕ} (Y : StrategyN N) (t : ℕ) (i : Fin N) :
     envLeftPos Y t ≤ posAt (Y i) t := by
   have h : ∀ (l : List (Fin N)) (acc : ℤ),
       (∀ j ∈ l, l.foldl (fun a k => min a (posAt (Y k) t)) acc ≤ posAt (Y j) t) ∧
@@ -75,7 +80,7 @@ lemma envLeftPos_le_agent {N : ℕ} (Y : StrategyN N) (t : ℕ) (i : Fin N) :
       · exact h1 j htl
   exact (h (List.finRange N) 0).1 i (List.mem_finRange i)
 
-lemma agent_le_envRightPos {N : ℕ} (Y : StrategyN N) (t : ℕ) (i : Fin N) :
+private lemma agent_le_envRightPos {N : ℕ} (Y : StrategyN N) (t : ℕ) (i : Fin N) :
     posAt (Y i) t ≤ envRightPos Y t := by
   have h : ∀ (l : List (Fin N)) (acc : ℤ),
       (∀ j ∈ l, posAt (Y j) t ≤ l.foldl (fun a k => max a (posAt (Y k) t)) acc) ∧
@@ -93,7 +98,7 @@ lemma agent_le_envRightPos {N : ℕ} (Y : StrategyN N) (t : ℕ) (i : Fin N) :
       · exact h1 j htl
   exact (h (List.finRange N) 0).1 i (List.mem_finRange i)
 
-lemma le_envLeftPos {N : ℕ} (Y : StrategyN N) (t : ℕ) (c : ℤ)
+private lemma le_envLeftPos {N : ℕ} (Y : StrategyN N) (t : ℕ) (c : ℤ)
     (hc0 : c ≤ 0) (hca : ∀ i : Fin N, c ≤ posAt (Y i) t) :
     c ≤ envLeftPos Y t := by
   have h : ∀ (l : List (Fin N)) (acc : ℤ), c ≤ acc →
@@ -104,7 +109,7 @@ lemma le_envLeftPos {N : ℕ} (Y : StrategyN N) (t : ℕ) (c : ℤ)
     | cons hd tl ih => intro acc ha; exact ih _ (le_min ha (hca hd))
   exact h (List.finRange N) 0 hc0
 
-lemma envRightPos_le {N : ℕ} (Y : StrategyN N) (t : ℕ) (c : ℤ)
+private lemma envRightPos_le {N : ℕ} (Y : StrategyN N) (t : ℕ) (c : ℤ)
     (hc0 : 0 ≤ c) (hca : ∀ i : Fin N, posAt (Y i) t ≤ c) :
     envRightPos Y t ≤ c := by
   have h : ∀ (l : List (Fin N)) (acc : ℤ), acc ≤ c →
@@ -115,7 +120,7 @@ lemma envRightPos_le {N : ℕ} (Y : StrategyN N) (t : ℕ) (c : ℤ)
     | cons hd tl ih => intro acc ha; exact ih _ (max_le ha (hca hd))
   exact h (List.finRange N) 0 hc0
 
-lemma envLeftPos_eq_zero_or_exists {N : ℕ} (Y : StrategyN N) (t : ℕ) :
+private lemma envLeftPos_eq_zero_or_exists {N : ℕ} (Y : StrategyN N) (t : ℕ) :
     envLeftPos Y t = 0 ∨ ∃ i : Fin N, envLeftPos Y t = posAt (Y i) t := by
   have h : ∀ (l : List (Fin N)) (acc : ℤ),
       l.foldl (fun a i => min a (posAt (Y i) t)) acc = acc ∨
@@ -134,7 +139,7 @@ lemma envLeftPos_eq_zero_or_exists {N : ℕ} (Y : StrategyN N) (t : ℕ) :
   · exact Or.inl h0
   · exact Or.inr ⟨i, hi⟩
 
-lemma envRightPos_eq_zero_or_exists {N : ℕ} (Y : StrategyN N) (t : ℕ) :
+private lemma envRightPos_eq_zero_or_exists {N : ℕ} (Y : StrategyN N) (t : ℕ) :
     envRightPos Y t = 0 ∨ ∃ i : Fin N, envRightPos Y t = posAt (Y i) t := by
   have h : ∀ (l : List (Fin N)) (acc : ℤ),
       l.foldl (fun a i => max a (posAt (Y i) t)) acc = acc ∨
@@ -153,27 +158,27 @@ lemma envRightPos_eq_zero_or_exists {N : ℕ} (Y : StrategyN N) (t : ℕ) :
   · exact Or.inl h0
   · exact Or.inr ⟨i, hi⟩
 
-lemma envLeftPos_zero {N : ℕ} (Y : StrategyN N) : envLeftPos Y 0 = 0 := by
+private lemma envLeftPos_zero {N : ℕ} (Y : StrategyN N) : envLeftPos Y 0 = 0 := by
   apply le_antisymm (envLeftPos_nonpos Y 0)
   exact le_envLeftPos Y 0 0 le_rfl (fun i => by rw [posAt_zero])
 
-lemma envRightPos_zero {N : ℕ} (Y : StrategyN N) : envRightPos Y 0 = 0 := by
+private lemma envRightPos_zero {N : ℕ} (Y : StrategyN N) : envRightPos Y 0 = 0 := by
   apply le_antisymm _ (envRightPos_nonneg Y 0)
   exact envRightPos_le Y 0 0 le_rfl (fun i => by rw [posAt_zero])
 
-lemma envLeftPos_ge_maxLen {N : ℕ} (Y : StrategyN N) {t : ℕ} (ht : maxLenN Y ≤ t) :
+private lemma envLeftPos_ge_maxLen {N : ℕ} (Y : StrategyN N) {t : ℕ} (ht : maxLenN Y ≤ t) :
     envLeftPos Y t = 0 := by
   apply le_antisymm (envLeftPos_nonpos Y t)
   exact le_envLeftPos Y t 0 le_rfl (fun i => by
     rw [posAt_ge_len (Y i) (le_trans (le_maxLenN Y i) ht)])
 
-lemma envRightPos_ge_maxLen {N : ℕ} (Y : StrategyN N) {t : ℕ} (ht : maxLenN Y ≤ t) :
+private lemma envRightPos_ge_maxLen {N : ℕ} (Y : StrategyN N) {t : ℕ} (ht : maxLenN Y ≤ t) :
     envRightPos Y t = 0 := by
   apply le_antisymm _ (envRightPos_nonneg Y t)
   exact envRightPos_le Y t 0 le_rfl (fun i => by
     rw [posAt_ge_len (Y i) (le_trans (le_maxLenN Y i) ht)])
 
-lemma envLeftPos_step_bound {N : ℕ} (Y : StrategyN N) (t : ℕ) :
+private lemma envLeftPos_step_bound {N : ℕ} (Y : StrategyN N) (t : ℕ) :
     |envLeftPos Y (t + 1) - envLeftPos Y t| ≤ 1 := by
   rw [abs_le]
   constructor
@@ -194,7 +199,7 @@ lemma envLeftPos_step_bound {N : ℕ} (Y : StrategyN N) (t : ℕ) :
         omega
     omega
 
-lemma envRightPos_step_bound {N : ℕ} (Y : StrategyN N) (t : ℕ) :
+private lemma envRightPos_step_bound {N : ℕ} (Y : StrategyN N) (t : ℕ) :
     |envRightPos Y (t + 1) - envRightPos Y t| ≤ 1 := by
   rw [abs_le]
   constructor
@@ -225,7 +230,7 @@ lemma sum_map_diff (f : ℕ → ℤ) (n : ℕ) :
         List.sum_singleton, ih]
     ring
 
-lemma take_range_eq (n t : ℕ) (ht : t ≤ n) :
+private lemma take_range_eq (n t : ℕ) (ht : t ≤ n) :
     (List.range n).take t = List.range t := by
   apply List.ext_getElem
   · simp [Nat.min_eq_left ht]
@@ -290,7 +295,7 @@ def envRight {N : ℕ} (Y : StrategyN N) : ParityTraj where
     rw [sum_map_diff, envRightPos_zero, envRightPos_ge_maxLen Y le_rfl]
     ring
 
-lemma posAt_envLeft {N : ℕ} (Y : StrategyN N) (t : ℕ) :
+private lemma posAt_envLeft {N : ℕ} (Y : StrategyN N) (t : ℕ) :
     posAt (envLeft Y) t = envLeftPos Y t := by
   simp only [posAt, envLeft, posOfSteps]
   by_cases hle : t ≤ maxLenN Y
@@ -299,7 +304,7 @@ lemma posAt_envLeft {N : ℕ} (Y : StrategyN N) (t : ℕ) :
     rw [List.take_of_length_le (by simp [hge]), sum_map_diff, envLeftPos_zero,
         envLeftPos_ge_maxLen Y le_rfl, envLeftPos_ge_maxLen Y hge]; ring
 
-lemma posAt_envRight {N : ℕ} (Y : StrategyN N) (t : ℕ) :
+private lemma posAt_envRight {N : ℕ} (Y : StrategyN N) (t : ℕ) :
     posAt (envRight Y) t = envRightPos Y t := by
   simp only [posAt, envRight, posOfSteps]
   by_cases hle : t ≤ maxLenN Y

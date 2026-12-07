@@ -1,6 +1,10 @@
-import Mathlib.Data.Finset.Basic
-import Mathlib.Algebra.BigOperators.Group.Finset.Basic
-import Mathlib.Tactic
+module
+
+public import Mathlib.Data.Finset.Basic
+public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+public import Mathlib.Tactic
+
+@[expose] public section
 
 /-!
 # Optimal Equal-Volume Butter-Cutting Problem: Problem Statement
@@ -47,14 +51,14 @@ def outerArea (B : ButterBox) : ℝ := 2 * B.halfOuterArea
 /-- Target volume of each piece when cutting into `n` equal pieces: `v = V / n`. -/
 noncomputable def pieceVolume (B : ButterBox) (n : ℕ) : ℝ := B.volume / (n : ℝ)
 
-lemma volume_pos (B : ButterBox) : 0 < B.volume :=
+private lemma volume_pos (B : ButterBox) : 0 < B.volume :=
   mul_pos (mul_pos B.ha B.hb) B.hc
 
-lemma halfOuterArea_pos (B : ButterBox) : 0 < B.halfOuterArea := by
+private lemma halfOuterArea_pos (B : ButterBox) : 0 < B.halfOuterArea := by
   unfold halfOuterArea
   nlinarith [mul_pos B.ha B.hb, mul_pos B.hb B.hc, mul_pos B.hc B.ha]
 
-lemma pieceVolume_pos (B : ButterBox) {n : ℕ} (hn : 0 < n) : 0 < B.pieceVolume n :=
+private lemma pieceVolume_pos (B : ButterBox) {n : ℕ} (hn : 0 < n) : 0 < B.pieceVolume n :=
   div_pos B.volume_pos (Nat.cast_pos.mpr hn)
 
 end ButterBox
