@@ -1,6 +1,15 @@
 module
 
 public import MathCS.SymmetricRendezvous.ProblemStatement
+public import MathCS.SymmetricRendezvous.GridDomination
+public import MathCS.SymmetricRendezvous.LowerCertData0
+public import MathCS.SymmetricRendezvous.LowerCertData1
+public import MathCS.SymmetricRendezvous.KroneckerDot
+public import MathCS.SymmetricRendezvous.LowerCert
+public import MathCS.SymmetricRendezvous.BellmanBridge
+public import MathCS.SymmetricRendezvous.MarkovianUpper
+public import MathCS.SymmetricRendezvous.UpperCertData
+public import MathCS.SymmetricRendezvous.UpperCert
 public import MathCS.SymmetricRendezvous.UpperBounds
 public import MathCS.SymmetricRendezvous.LowerBounds
 public import MathCS.SymmetricRendezvous.BellmanDisproof

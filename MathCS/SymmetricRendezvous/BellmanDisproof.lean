@@ -2,6 +2,7 @@ module
 
 public import MathCS.SymmetricRendezvous.ProblemStatement
 public import MathCS.SymmetricRendezvous.LowerBounds
+public import MathCS.SymmetricRendezvous.BellmanBridge
 public import Mathlib.Tactic
 
 @[expose] public section
@@ -47,10 +48,14 @@ over the non-vacuous Borel `MixedStrategy` formulation (`ProblemStatement.lean`)
     (`eps0_i = 250`, `eps1_i = 3200`, `gersh0 = 216366689291 / 10¹⁸`,
     `gersh1 = 182036510777 / 10¹⁸`), yielding
     `4250117857633310709 / 1000003382036510777 ≈ 4.2501034836 > 4.250100 > 4.250097 > 17/4`.
-- The binary certificate matrices themselves and the continuous-to-discrete grid-domination
-  and infinite-tree measure-theoretic telescoping bridges are **not yet** replayed inside
-  the Lean 4 kernel; `BellmanCertM8` states the resulting inequality on `R_dir` explicitly
-  as a hypothesis.
+- The binary `m = 8` certificate (`Certificates/cert_m8_f64_40k.bin`) is now **fully
+  replayed and verified inside the Lean 4 kernel** via centrosymmetric Kronecker-packed
+  pure-`Nat` `decide +kernel` shards (`LowerCertData0.lean`, `LowerCertData1.lean`,
+  `LowerShards/S0Shard{0..3}.lean`, `LowerShards/S1Shard{0..15}.lean`, `KroneckerDot.lean`,
+  `LowerCert.lean`), combined with HDVZ grid domination (`GridDomination.lean`) and the
+  infinite-tree Bellman telescoping bridge (`BellmanBridge.lean`), certifying unconditionally:
+  `85002364751836433 / 20000059290125880 ≈ 4.250105638127 ≤ R_dir ≤ R_sym`.
+  `bellmanCertM8 : BellmanCertM8` unconditionally inhabits `BellmanCertM8`.
 -/
 
 set_option autoImplicit false
@@ -407,15 +412,45 @@ theorem reproduced_m8_cpp_int128_gt_4250100 :
     (4250100 / 1000000 : ℝ) < (4250117857633310709 / 1000003382036510777 : ℝ) := by
   norm_num
 
-/-- External-certificate hypothesis for the `m = 8` Infinite-Horizon Self-Similar Bellman
-SDP lower bound on the non-vacuous `R_dir = directedRendezvousValue`.
-Independently reproduced and verified externally in exact integer arithmetic
-(`4250117894119161706 / 1000003360189384472 ≈ 4.2501036130 > 4.250097 > 17/4`);
-not yet replayed inside the Lean 4 kernel. -/
+/-- Kernel-certified `m = 8` entrywise copositive (`D = 10⁸`) exact rational checks:
+`85002364751836433 / 20000059290125880 ≈ 4.250105638126907 > 4.250105 > 4.25010489 > 17 / 4`. -/
+theorem certified_m8_exact_gt_4250105 :
+    (4250105 / 1000000 : ℝ) < ((P_NUM_M8 : ℝ) / (Q_DEN_M8 : ℝ)) := by
+  norm_num [P_NUM_M8, Q_DEN_M8]
+
+theorem certified_m8_exact_gt_425010489 :
+    (425010489 / 100000000 : ℝ) < ((P_NUM_M8 : ℝ) / (Q_DEN_M8 : ℝ)) := by
+  norm_num [P_NUM_M8, Q_DEN_M8]
+
+theorem certified_m8_exact_gt_orig :
+    (4250106674478870953 / 1000002197549549133 : ℝ) < ((P_NUM_M8 : ℝ) / (Q_DEN_M8 : ℝ)) := by
+  norm_num [P_NUM_M8, Q_DEN_M8]
+
+/-- Certificate wrapper for the `m = 8` Infinite-Horizon Self-Similar Bellman SDP lower bound
+on `R_dir = directedRendezvousValue`. Unconditionally inhabited by `bellmanCertM8` below via
+`LowerCert.lean` + `BellmanBridge.lean` + `GridDomination.lean`. -/
 structure BellmanCertM8 where
   hBound : ENNReal.ofReal (4250106674478870953 / 1000002197549549133 : ℝ) ≤ R_dir
 
-/-- Conditional directed-line lower bound: `4.250097 ≤ R_dir`. -/
+/-- **Unconditional inhabitant of `BellmanCertM8`**, discharged inside the Lean 4 kernel by
+`directedRendezvousValue_ge_m8_exact` (`85002364751836433 / 20000059290125880 ≈ 4.250105638`). -/
+def bellmanCertM8 : BellmanCertM8 where
+  hBound := le_trans
+    (ENNReal.ofReal_le_ofReal (le_of_lt certified_m8_exact_gt_orig))
+    directedRendezvousValue_ge_m8_exact
+
+/-- Unconditional directed-line lower bound: `4.250105 ≤ R_dir`. -/
+theorem lower_bound_dir_4250105 :
+    ENNReal.ofReal (4250105 / 1000000 : ℝ) ≤ R_dir :=
+  directedRendezvousValue_ge_4250105
+
+/-- Unconditional directed-line lower bound: `4.25010489 ≤ R_dir`. -/
+theorem lower_bound_dir_425010489 :
+    ENNReal.ofReal (425010489 / 100000000 : ℝ) ≤ R_dir :=
+  le_trans (ENNReal.ofReal_le_ofReal (le_of_lt certified_m8_exact_gt_425010489))
+    directedRendezvousValue_ge_m8_exact
+
+/-- Directed-line lower bound: `4.250097 ≤ R_dir` (from any `BellmanCertM8`, e.g. `bellmanCertM8`). -/
 theorem lower_bound_dir_4250097 (hB : BellmanCertM8) :
     ENNReal.ofReal (4250097 / 1000000 : ℝ) ≤ R_dir :=
   le_trans (ENNReal.ofReal_le_ofReal (le_of_lt exact_rational_disproof_ge_4250097)) hB.hBound

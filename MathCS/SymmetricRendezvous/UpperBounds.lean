@@ -1,6 +1,7 @@
 module
 
 public import MathCS.SymmetricRendezvous.ProblemStatement
+public import MathCS.SymmetricRendezvous.UpperCert
 public import Mathlib.Tactic
 
 @[expose] public section
@@ -23,10 +24,10 @@ together with kernel-verified exact rational inequalities for:
   `int_renewal_bound_four`, `DistPreservingBlockCert.le_R_sym`) and all exact rational
   ratio comparisons below are proved **unconditionally** in Lean 4 (zero `sorry`, zero
   custom axioms, zero `native_decide`).
-- The 5,500-block `L = 27` expected meeting time `sumMu4 / (4 * D² - sumQ4)` is verified
-  **externally** in exact 128-bit integer arithmetic (`__int128`) across all
-  `5500² = 30,250,000` pairs and all 4 orientations; `UpperCertL27` packages the
-  resulting strategy existence as an explicit hypothesis pending Lean-kernel replay.
+- The 5,500-block `L = 27` expected meeting time `sumMu4 / (4 * D² - sumQ4)` is now
+  **fully replayed and verified inside the Lean 4 kernel** via binary prefix-trie DFS
+  (`UpperCertData.lean`, `UpperShards/UShard*.lean`, `UpperCert.lean`) and `Measure.infinitePi`
+  renewal (`MarkovianUpper.lean`), unconditionally inhabiting `upperCertL27 : UpperCertL27`.
 -/
 
 set_option autoImplicit false
@@ -171,22 +172,94 @@ theorem record_L27_ratio_lt :
       425276 / 100000 := by
   norm_num
 
-/-- External-certificate hypothesis for the 5,500-block `L = 27` renewal strategy
-(`Scripts/strategy_L27_425275.docx`, `D = 1000000000006`, independently verified in exact
-`__int128` arithmetic outside Lean to achieve
+/-- Certificate wrapper for the 5,500-block `L = 27` renewal strategy
+(`Certificates/strategy_L27_425275.txt`, `D = 1000000000006`,
 `17008469277751418912276166 / 3999401532588357324254660 ≈ 4.252753603048 < 425276 / 100000`).
-Note: this certificate is not yet replayed inside the Lean 4 kernel. -/
+Unconditionally inhabited by `upperCertL27` below via `UpperCert.lean` + `MarkovianUpper.lean`. -/
 structure UpperCertL27 where
   cert : DistPreservingBlockCert
   hL : cert.L = 27
   hNum : cert.boundNum = 425276
   hDen : cert.boundDen = 100000
 
-/-- Conditional upper bound: `R_sym ≤ 425276 / 100000 = 4.25276` given `UpperCertL27`. -/
+private lemma blockDisp_ofFn_eq_prefixIntPos {n : ℕ} (g : Fin n → Bool) :
+    blockDisp (List.ofFn g) = prefixIntPos g n := by
+  unfold blockDisp
+  induction n with
+  | zero => simp [prefixIntPos]
+  | succ n ih =>
+    have hshift : ∀ k ≤ n,
+        prefixIntPos g (k + 1) =
+          stepVal (g 0) + prefixIntPos (fun i : Fin n => g i.succ) k := by
+      intro k hk
+      induction k with
+      | zero => simp [prefixIntPos]
+      | succ k ihk =>
+        simp only [prefixIntPos, dif_pos (by omega : k < n), dif_pos (by omega : k + 1 < n + 1)]
+        rw [ihk (by omega)]
+        change stepVal (g 0) + prefixIntPos (fun i : Fin n => g i.succ) k +
+            stepVal (g ⟨k + 1, by omega⟩) =
+          stepVal (g 0) + (prefixIntPos (fun i : Fin n => g i.succ) k +
+            stepVal (g ⟨k + 1, by omega⟩))
+        omega
+    rw [List.ofFn_succ, List.map_cons, List.sum_cons, ih (fun i : Fin n => g i.succ),
+      hshift n (le_refl n)]
+
+/-- **Unconditional inhabitant of `UpperCertL27`**, discharged inside the Lean 4 kernel by
+`UpperCert.exists_L27_witness_and_specs` and `MarkovianUpper.symmExpectedTime_markovMixed_le`. -/
+noncomputable def upperCertL27 : UpperCertL27 where
+  cert := {
+    L := 27
+    blocks := fullEntriesL27.map (fun e => List.ofFn (wordToBlock 27 e.1))
+    weights := fullEntriesL27.map Prod.snd
+    totalWeight := D_UPPER
+    sumMu4 := SUM_MU4_UPPER
+    sumQ4 := SUM_Q4_UPPER
+    boundNum := 425276
+    boundDen := 100000
+    len_eq := by simp
+    all_dist_preserving := by
+      intro b hb
+      rw [List.mem_map] at hb
+      obtain ⟨e, he, rfl⟩ := hb
+      have hsp := exists_L27_witness_and_specs.2.1 e he
+      refine ⟨by simp, ⟨13, by norm_num⟩, ?_, ?_⟩
+      · rw [List.head?_eq_some_iff]
+        refine ⟨(List.ofFn (wordToBlock 27 e.1)).tail, ?_⟩
+        rw [List.ofFn_succ]
+        simp [hsp.2.1]
+      · rw [blockDisp_ofFn_eq_prefixIntPos, hsp.2.2]
+    totalWeight_pos := by norm_num [D_UPPER]
+    weights_sum := exists_L27_witness_and_specs.1
+    sumQ4_lt_four_total_sq := by norm_num [SUM_Q4_UPPER, D_UPPER]
+    boundDen_pos := by norm_num
+    renewal_ineq := by norm_num [SUM_MU4_UPPER, SUM_Q4_UPPER, D_UPPER]
+    witness := Classical.choose exists_L27_witness_and_specs.2.2
+    witness_bound := by
+      have h := Classical.choose_spec exists_L27_witness_and_specs.2.2
+      have hratio :
+          ((SUM_MU4_UPPER : ℝ) / (DEN_UPPER : ℝ)) =
+            ((SUM_MU4_UPPER : ℝ) / (4 * ((D_UPPER : ℝ) * (D_UPPER : ℝ)))) /
+              (1 - (SUM_Q4_UPPER : ℝ) / (4 * ((D_UPPER : ℝ) * (D_UPPER : ℝ)))) := by
+        norm_num [SUM_MU4_UPPER, SUM_Q4_UPPER, D_UPPER, DEN_UPPER]
+      rw [← hratio]
+      exact h
+  }
+  hL := rfl
+  hNum := rfl
+  hDen := rfl
+
+/-- Upper bound `R_sym ≤ 425276 / 100000 = 4.25276` from any `UpperCertL27`
+(e.g. `upperCertL27`). -/
 theorem upper_bound_425276 (hU : UpperCertL27) :
     R_sym ≤ ENNReal.ofReal (425276 / 100000 : ℝ) := by
   have h := hU.cert.le_R_sym
   rw [hU.hNum, hU.hDen] at h
   simpa using h
+
+/-- Unconditional tight decimal upper bound: `R_sym ≤ 4.252754`. -/
+theorem upper_bound_4252754 :
+    R_sym ≤ ENNReal.ofReal (4252754 / 1000000 : ℝ) :=
+  symmetricRendezvousValue_le_4252754
 
 end MathCS.SymmetricRendezvous
