@@ -16,6 +16,8 @@ Kronecker packing design adapted from `PALOMAR-2026-12-05-000052`
 -/
 
 set_option autoImplicit false
+set_option maxRecDepth 10000
+set_option maxHeartbeats 0
 
 @[expose] public section
 

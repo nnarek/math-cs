@@ -74,8 +74,9 @@ lemma prefixCode_div_pow (k m : ℕ) (p : Path) :
   induction m with
   | zero => simp
   | succ m ih =>
-    rw [show k + (m + 1) = (k + m) + 1 by omega, pow_succ, mul_comm (2 ^ m) 2,
-      ← Nat.div_div_eq_div_mul, prefixCode_div_two, ih]
+    rw [pow_succ 2 m, mul_comm (2 ^ m) 2, ← Nat.div_div_eq_div_mul,
+      show (prefixCode (k + (m + 1)) p).1 / 2 = (prefixCode (k + m) p).1 from
+        prefixCode_div_two (k + m) p, ih]
 
 lemma wordBit_prefixCode_mod (k m : ℕ) (p : Path) {t : ℕ} (ht : t < m) :
     wordBit m ((prefixCode (k + m) p).1 % 2 ^ m) t = p (k + t) := by
@@ -104,18 +105,16 @@ lemma wordBit_prefixCode_mod (k m : ℕ) (p : Path) {t : ℕ} (ht : t < m) :
     rw [wordBit, hmod_step]
     by_cases htm : t = m
     · subst htm
-      have h0 : m + 1 - 1 - m = 0 := by omega
-      rw [h0, Nat.shiftRight_zero, show (1 : ℕ) = 2 ^ 1 - 1 by norm_num,
-        Nat.and_two_pow_sub_one_eq_mod, pow_one]
-      cases hpk : p (k + m) <;> simp
+      have h0 : t + 1 - 1 - t = 0 := by omega
+      rw [h0, pow_zero, Nat.div_one]
+      cases hpk : p (k + t) <;> simp
     · have ht' : t < m := by omega
       have hsh : m + 1 - 1 - t = (m - 1 - t) + 1 := by omega
-      rw [hsh, Nat.shiftRight_eq_div_pow, pow_succ, mul_comm (2 ^ (m - 1 - t)) 2,
-        ← Nat.div_div_eq_div_mul]
+      rw [hsh, pow_succ, mul_comm (2 ^ (m - 1 - t)) 2, ← Nat.div_div_eq_div_mul]
       have hdiv2 : (2 * ((prefixCode (k + m) p).1 % 2 ^ m) +
           (if p (k + m) then 0 else 1)) / 2 = (prefixCode (k + m) p).1 % 2 ^ m := by
         cases p (k + m) <;> simp <;> omega
-      rw [hdiv2, ← Nat.shiftRight_eq_div_pow]
+      rw [hdiv2]
       exact ih ht'
 
 lemma wordDisp_prefixCode_mod (k m : ℕ) (p : Path) {s : ℕ} (hs : s ≤ m) :
@@ -132,7 +131,9 @@ lemma prefixCode_eq_imp_step_eq {k : ℕ} {x y : Path}
   have hx := wordBit_prefixCode_mod 0 k x ht
   have hy := wordBit_prefixCode_mod 0 k y ht
   simp only [Nat.zero_add] at hx hy
-  rw [← hx, ← hy, h]
+  have hval : ∀ n, n = k → (prefixCode n x).1 = (prefixCode n y).1 := by
+    rintro _ rfl; exact congrArg Fin.val h
+  rw [← hx, ← hy, hval (0 + k) (Nat.zero_add k)]
 
 lemma prefixCode_eq_imp_disp_eq {k : ℕ} {x y : Path}
     (h : prefixCode k x = prefixCode k y) {t : ℕ} (ht : t ≤ k) : disp x t = disp y t := by
@@ -149,11 +150,13 @@ lemma measurableSet_cyl (k : ℕ) (w : Fin (2 ^ k)) : MeasurableSet (cyl k w) :=
       ext p; simp [cyl, prefixCode, hw]
     rw [huniv]; exact MeasurableSet.univ
   | succ k ih =>
-    have hw2 : w.1 / 2 < 2 ^ k := by have := w.2; rw [pow_succ] at this; omega
+    have hw2 : w.1 / 2 < 2 ^ k := by
+      have hw' : w.1 < 2 ^ k * 2 := lt_of_lt_of_eq w.2 (pow_succ 2 k)
+      omega
     have heq : cyl (k + 1) w =
         cyl k ⟨w.1 / 2, hw2⟩ ∩ { p : Path | p k = (w.1 % 2 == 0) } := by
       ext p
-      simp only [cyl, Set.mem_inter_iff, Set.mem_setOf_eq, Fin.ext_iff]
+      simp only [cyl, Set.mem_inter_iff, Set.mem_ofPred_eq, Fin.ext_iff]
       constructor
       · intro h
         constructor
@@ -167,14 +170,17 @@ lemma measurableSet_cyl (k : ℕ) (w : Fin (2 ^ k)) : MeasurableSet (cyl k w) :=
         rw [hd]
         cases hpk : p k
         · rw [hpk] at hb
-          have : w.1 % 2 = 1 := by
-            have := Nat.mod_lt w.1 (by norm_num : 0 < 2)
-            by_cases h0 : w.1 % 2 = 0 <;> simp_all <;> omega
-          omega
+          have hmod : w.1 % 2 = 1 := by
+            rcases Nat.mod_two_eq_zero_or_one w.1 with h0 | h1
+            · simp [h0] at hb
+            · exact h1
+          simp only [Bool.false_eq_true, ↓reduceIte]; omega
         · rw [hpk] at hb
-          have : w.1 % 2 = 0 := by
-            by_cases h0 : w.1 % 2 = 0 <;> simp_all
-          omega
+          have hmod : w.1 % 2 = 0 := by
+            rcases Nat.mod_two_eq_zero_or_one w.1 with h0 | h1
+            · exact h0
+            · simp [h1] at hb
+          simp only [↓reduceIte]; omega
     rw [heq]
     exact (ih ⟨w.1 / 2, hw2⟩).inter ((measurable_pi_apply k) (measurableSet_singleton _))
 
@@ -213,7 +219,8 @@ lemma cylProb_zero (μ : Measure Path) [IsProbabilityMeasure μ] :
     cylProb μ 0 ⟨0, by norm_num⟩ = 1 := by
   have huniv : cyl 0 ⟨0, by norm_num⟩ = Set.univ := by
     ext p; simp [cyl, prefixCode]
-  simp [cylProb, huniv, measure_univ]
+  rw [cylProb, huniv, measure_univ]
+  simp
 
 private lemma sum_fin_two_mul {n : ℕ} (f : Fin (2 * n) → ℝ) :
     ∑ a : Fin (2 * n), f a =
@@ -252,18 +259,42 @@ private lemma sum_fin_pow_succ_blocks {k : ℕ} (f : Fin (2 ^ (k + 1)) → ℝ) 
   rw [h1, Fin.sum_univ_add]
   rfl
 
+lemma mul_pow_add_lt {k m : ℕ} (w : Fin (2 ^ k)) (u : Fin (2 ^ m)) :
+    w.1 * 2 ^ m + u.1 < 2 ^ (k + m) := by
+  rw [pow_add]
+  have hw : w.1 + 1 ≤ 2 ^ k := w.2
+  have hu : u.1 < 2 ^ m := u.2
+  nlinarith
+
+lemma mul_pow_succ_add_lt {k m : ℕ} (w : Fin (2 ^ k)) (u : Fin (2 ^ m)) :
+    w.1 * 2 ^ (m + 1) + u.1 < 2 ^ (k + 1 + m) := by
+  have hlen : 2 ^ (k + 1 + m) = 2 ^ k * 2 ^ (m + 1) := by rw [← pow_add]; congr 1; omega
+  rw [hlen]
+  have hw : w.1 + 1 ≤ 2 ^ k := w.2
+  have hu : u.1 < 2 ^ (m + 1) := lt_of_lt_of_le u.2 (Nat.pow_le_pow_right (by omega) (by omega))
+  nlinarith
+
+lemma mul_pow_succ_add_half_lt {k m : ℕ} (w : Fin (2 ^ k)) (v : Fin (2 ^ m)) :
+    w.1 * 2 ^ (m + 1) + 2 ^ m + v.1 < 2 ^ (k + 1 + m) := by
+  have hlen : 2 ^ (k + 1 + m) = 2 ^ k * 2 ^ (m + 1) := by rw [← pow_add]; congr 1; omega
+  rw [hlen]
+  have hw : w.1 + 1 ≤ 2 ^ k := w.2
+  have hv : 2 ^ m + v.1 < 2 ^ (m + 1) := by rw [pow_succ]; have := v.2; omega
+  have hmul : (w.1 + 1) * 2 ^ (m + 1) ≤ 2 ^ k * 2 ^ (m + 1) := Nat.mul_le_mul_right _ hw
+  linarith
+
 lemma cylProb_sum_ext (μ : Measure Path) [IsProbabilityMeasure μ]
     (k m : ℕ) (w : Fin (2 ^ k)) :
     ∑ u : Fin (2 ^ m),
-        cylProb μ (k + m) ⟨w.1 * 2 ^ m + u.1, by
-          have := w.2; have := u.2; rw [pow_add]
-          nlinarith [Nat.one_le_pow m 2 (by norm_num)]⟩ =
+        cylProb μ (k + m) ⟨w.1 * 2 ^ m + u.1, mul_pow_add_lt w u⟩ =
       cylProb μ k w := by
   induction m with
   | zero =>
-    simp only [pow_zero, mul_one]
-    rw [Fin.sum_univ_one]
-    simp [Fin.val_zero]
+    have huniv : (Finset.univ : Finset (Fin (2 ^ 0))) = {⟨0, by norm_num⟩} := by
+      ext x; simp only [Finset.mem_univ, Finset.mem_singleton, true_iff]
+      apply Fin.ext; dsimp only; have := x.2; omega
+    rw [huniv, Finset.sum_singleton]
+    simp
   | succ m ih =>
     have hpow : ∀ u : Fin (2 ^ m),
         w.1 * 2 ^ (m + 1) + 2 * u.1 = 2 * (w.1 * 2 ^ m + u.1) ∧
@@ -271,26 +302,29 @@ lemma cylProb_sum_ext (μ : Measure Path) [IsProbabilityMeasure μ]
       intro u; rw [pow_succ]; constructor <;> ring
     rw [sum_fin_pow_succ]
     have hterm : ∀ u : Fin (2 ^ m),
-        cylProb μ (k + (m + 1)) ⟨w.1 * 2 ^ (m + 1) + 2 * u.1, by
-          have := w.2; have := u.2; rw [pow_add, pow_succ]; nlinarith⟩ +
-        cylProb μ (k + (m + 1)) ⟨w.1 * 2 ^ (m + 1) + (2 * u.1 + 1), by
-          have := w.2; have := u.2; rw [pow_add, pow_succ]; nlinarith⟩ =
-        cylProb μ (k + m) ⟨w.1 * 2 ^ m + u.1, by
-          have := w.2; have := u.2; rw [pow_add]; nlinarith⟩ := by
+        cylProb μ (k + (m + 1)) ⟨w.1 * 2 ^ (m + 1) + 2 * u.1,
+          mul_pow_add_lt w ⟨2 * u.1, by rw [pow_succ]; omega⟩⟩ +
+        cylProb μ (k + (m + 1)) ⟨w.1 * 2 ^ (m + 1) + (2 * u.1 + 1),
+          mul_pow_add_lt w ⟨2 * u.1 + 1, by rw [pow_succ]; omega⟩⟩ =
+        cylProb μ (k + m) ⟨w.1 * 2 ^ m + u.1, mul_pow_add_lt w u⟩ := by
       intro u
-      have hsp := cylProb_split μ (k + m) ⟨w.1 * 2 ^ m + u.1, by
-        have := w.2; have := u.2; rw [pow_add]; nlinarith⟩
+      have hsp := cylProb_split μ (k + m) ⟨w.1 * 2 ^ m + u.1, mul_pow_add_lt w u⟩
       rw [hsp]
-      congr 1 <;> congr 1 <;> ext <;> simp [(hpow u).1, (hpow u).2]
+      congr 1 <;> congr 1 <;> apply Fin.ext <;> simp [(hpow u).1, (hpow u).2]
     simp_rw [hterm]
     exact ih
 
 lemma cylProb_sum_univ (μ : Measure Path) [IsProbabilityMeasure μ] (k : ℕ) :
     ∑ w : Fin (2 ^ k), cylProb μ k w = 1 := by
   have h := cylProb_sum_ext μ 0 k ⟨0, by norm_num⟩
-  simp only [Nat.zero_add, zero_mul, zero_add] at h
   rw [cylProb_zero] at h
-  exact h
+  rw [← h]
+  refine Finset.sum_congr rfl fun u _ => ?_
+  have h0 : 0 + k = k := Nat.zero_add k
+  have hcyl : ∀ (n₁ n₂ : ℕ) (hn : n₁ = n₂) (x : Fin (2 ^ n₁)) (y : Fin (2 ^ n₂)),
+      x.1 = y.1 → cylProb μ n₁ x = cylProb μ n₂ y := by
+    intro n₁ n₂ hn x y hxy; subst hn; congr 1; exact Fin.ext hxy
+  exact hcyl _ _ h0.symm _ _ (by simp)
 
 end PrefixCylinders
 
@@ -344,8 +378,8 @@ noncomputable def bellmanPhi (μ : Measure Path) (m : ℕ)
 noncomputable def nodeSubProb (μ : Measure Path) (m k : ℕ) (w : Fin (2 ^ k))
     (a : Fin (2 ^ (m + 1))) : ℝ :=
   cylProb μ (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + a.1, by
-    have := w.2; have := a.2
-    rw [show k + 1 + m = k + (m + 1) by omega, pow_add]; nlinarith⟩
+    have hlen : 2 ^ (k + 1 + m) = 2 ^ k * 2 ^ (m + 1) := by rw [← pow_add]; congr 1; omega
+    rw [hlen]; have hw : w.1 + 1 ≤ 2 ^ k := w.2; have ha := a.2; nlinarith⟩
 
 lemma nodeSubProb_nonneg (μ : Measure Path) (m k : ℕ) (w : Fin (2 ^ k))
     (a : Fin (2 ^ (m + 1))) : 0 ≤ nodeSubProb μ m k w a :=
@@ -400,24 +434,23 @@ lemma bellmanPhi_step (μ : Measure Path) [IsProbabilityMeasure μ]
     intro w
     set z := nodeSubProb μ m k w
     let baseTerm : Fin (2 ^ (m + 1)) → Fin (2 ^ (m + 1)) → ℝ := fun a b =>
-      (Q ⟨a.1 / 2, by have := a.2; rw [pow_succ] at this; omega⟩
-         ⟨b.1 / 2, by have := b.2; rw [pow_succ] at this; omega⟩ : ℝ) * z a * z b
+      (Q ⟨a.1 / 2, by have ha := lt_of_lt_of_eq a.2 (pow_succ 2 m); omega⟩
+         ⟨b.1 / 2, by have hb := lt_of_lt_of_eq b.2 (pow_succ 2 m); omega⟩ : ℝ) * z a * z b
     let subTerm : Fin (2 ^ (m + 1)) → Fin (2 ^ (m + 1)) → ℝ := fun a b =>
       if h1 : a.1 < 2 ^ m ∧ b.1 < 2 ^ m then
         (Q ⟨a.1, h1.1⟩ ⟨b.1, h1.2⟩ : ℝ) * z a * z b
       else if h2 : 2 ^ m ≤ a.1 ∧ 2 ^ m ≤ b.1 then
-        (Q ⟨a.1 - 2 ^ m, by have := a.2; rw [pow_succ] at this; omega⟩
-           ⟨b.1 - 2 ^ m, by have := b.2; rw [pow_succ] at this; omega⟩ : ℝ) * z a * z b
+        (Q ⟨a.1 - 2 ^ m, by have ha := lt_of_lt_of_eq a.2 (pow_succ 2 m); omega⟩
+           ⟨b.1 - 2 ^ m, by have hb := lt_of_lt_of_eq b.2 (pow_succ 2 m); omega⟩ : ℝ) * z a * z b
       else 0
     have hsplit_ab : ∀ a b,
         (ltQInt m Q a b : ℝ) * z a * z b = baseTerm a b - subTerm a b := by
       intro a b
       dsimp only [ltQInt, baseTerm, subTerm]
-      by_cases h1 : a.1 < 2 ^ m ∧ b.1 < 2 ^ m
-      · simp only [h1, dif_pos, Int.cast_sub]; ring
-      · by_cases h2 : 2 ^ m ≤ a.1 ∧ 2 ^ m ≤ b.1
-        · simp only [h1, h2, dif_neg, not_false_eq_true, dif_pos, Int.cast_sub]; ring
-        · simp only [h1, h2, dif_neg, not_false_eq_true, sub_zero]
+      split_ifs <;> try omega
+      · push_cast; ring
+      · push_cast; ring
+      · ring
     simp_rw [hsplit_ab, Finset.sum_sub_distrib]
     congr 1
     · rw [sum_fin_pow_succ]
@@ -452,8 +485,8 @@ lemma bellmanPhi_step (μ : Measure Path) [IsProbabilityMeasure μ]
         dsimp only [subTerm, z, nodeSubProb]
         rw [dif_pos ⟨u.2, v.2⟩]
         congr 1
-        · congr 1; exact hcyl _ _ rfl _ _ (by rw [pow_succ]; ring)
-        · exact hcyl _ _ rfl _ _ (by rw [pow_succ]; ring)
+        · congr 1; exact hcyl _ _ rfl _ _ (by dsimp only; rw [pow_succ 2 m]; ring)
+        · exact hcyl _ _ rfl _ _ (by dsimp only; rw [pow_succ 2 m]; ring)
       · refine Finset.sum_congr rfl fun u _ => ?_
         rw [sum_fin_pow_succ_blocks]
         have hzero : ∑ v : Fin (2 ^ m),
@@ -467,13 +500,13 @@ lemma bellmanPhi_step (μ : Measure Path) [IsProbabilityMeasure μ]
         dsimp only [subTerm, z, nodeSubProb]
         rw [dif_neg (by omega), dif_pos (by omega)]
         have hu' : (⟨2 ^ m + u.1 - 2 ^ m, by have := u.2; omega⟩ : Fin (2 ^ m)) = u := by
-          ext; omega
+          apply Fin.ext; dsimp only; omega
         have hv' : (⟨2 ^ m + v.1 - 2 ^ m, by have := v.2; omega⟩ : Fin (2 ^ m)) = v := by
-          ext; omega
+          apply Fin.ext; dsimp only; omega
         rw [hu', hv']
         congr 1
-        · congr 1; exact hcyl _ _ rfl _ _ (by rw [pow_succ]; ring)
-        · exact hcyl _ _ rfl _ _ (by rw [pow_succ]; ring)
+        · congr 1; exact hcyl _ _ rfl _ _ (by dsimp only; rw [pow_succ 2 m]; ring)
+        · exact hcyl _ _ rfl _ _ (by dsimp only; rw [pow_succ 2 m]; ring)
   simp_rw [hnode, Finset.sum_sub_distrib]
   unfold bellmanPhi
   congr 1
@@ -538,11 +571,11 @@ private lemma enatToENNReal_meetTime_ge {o : Orient} {p₁ p₂ : Path} {N : ℕ
     by_contra hlt
     exact h t (by omega) ht
   cases hm : meetTime o p₁ p₂ with
-  | top => simp [enatToENNReal]
+  | top => change (N : ℝ≥0∞) ≤ ⊤; exact le_top
   | coe n =>
     rw [hm] at hnat
     have hn : N ≤ n := Nat.cast_le.mp hnat
-    simpa [enatToENNReal] using (Nat.cast_le (α := ℝ≥0∞)).mpr hn
+    simpa [enatToENNReal.eq_def] using (Nat.cast_le (α := ℝ≥0∞)).mpr hn
 
 private lemma sep_pp_step_ge (y x : Path) (t : ℕ) :
     sep .pp y x t - 2 ≤ sep .pp y x (t + 1) := by
@@ -560,53 +593,50 @@ private lemma sep_pp_add_ge (y x : Path) (t r : ℕ) :
 
 private lemma cmatSpecAux_sound (m u v : ℕ) (y x : Path) (k : ℕ)
     (hsep : ∀ s ≤ m, sep .pp y x (k + 1 + s) = 4 - (wordDisp m v s - wordDisp m u s)) :
-    ∀ t : ℕ, 1 ≤ t → t ≤ m + 1 →
-      (∀ s < t, wordDisp m v s - wordDisp m u s < 4) →
+    ∀ t : ℕ, t ≤ m →
+      (∀ s ≤ t, wordDisp m v s - wordDisp m u s < 4) →
       ∀ r < cmatSpecAux m u v t, sep .pp y x (k + 1 + r) ≠ 0 := by
   intro t
-  induction hfuel : m + 1 - t generalizing t with
+  induction hfuel : m - t generalizing t with
   | zero =>
-    intro ht1 htm hprev r hr
-    have hteq : t = m + 1 := by omega
+    intro htm hprev r hr
+    have hteq : t = m := by omega
     subst hteq
-    rw [cmatSpecAux] at hr
-    rw [if_neg (by omega : ¬ (m + 1 ≤ m))] at hr
-    by_cases hrm : r ≤ m
+    rw [cmatSpecAux, ite_eq_right (by omega : ¬ (t < t))] at hr
+    by_cases hrm : r ≤ t
     · rw [hsep r hrm]
-      have := hprev r (by omega)
+      have := hprev r hrm
       omega
-    · set Δ := wordDisp m v m - wordDisp m u m
-      have hΔlt : Δ < 4 := hprev m (by omega)
-      have hq : r - m < (4 - Δ).toNat / 2 := by omega
-      have h2q : 2 * ((r - m : ℕ) : ℤ) < 4 - Δ := by omega
-      have hge := sep_pp_add_ge y x (k + 1 + m) (r - m)
-      rw [show k + 1 + m + (r - m) = k + 1 + r by omega, hsep m (le_refl m)] at hge
+    · set Δ := wordDisp t v t - wordDisp t u t
+      have hΔlt : Δ < 4 := hprev t (le_refl t)
+      have hq : r - t < (4 - Δ).toNat / 2 := by omega
+      have h2q : 2 * ((r - t : ℕ) : ℤ) < 4 - Δ := by omega
+      have hge := sep_pp_add_ge y x (k + 1 + t) (r - t)
+      rw [show k + 1 + t + (r - t) = k + 1 + r by omega, hsep t (le_refl t)] at hge
       omega
   | succ fuel ih =>
-    intro ht1 htm hprev r hr
-    have ht_le : t ≤ m := by omega
-    rw [cmatSpecAux, if_pos ht_le] at hr
-    by_cases hhit : wordDisp m v t - wordDisp m u t == 4
-    · rw [if_pos hhit] at hr
+    intro htm hprev r hr
+    have ht_lt : t < m := by omega
+    rw [cmatSpecAux, ite_eq_left ht_lt] at hr
+    by_cases hhit : wordDisp m v (t + 1) - wordDisp m u (t + 1) = 4
+    · rw [ite_eq_left hhit] at hr
       rw [hsep r (by omega)]
-      have := hprev r hr
+      have := hprev r (by omega)
       omega
-    · rw [if_neg hhit] at hr
-      have hne4 : wordDisp m v t - wordDisp m u t ≠ 4 := by
-        simpa [beq_iff_eq] using hhit
-      have hlt_t : wordDisp m v t - wordDisp m u t < 4 := by
-        have hprev_t := hprev (t - 1) (by omega)
-        have hstep_sep := sep_pp_step_ge y x (k + 1 + (t - 1))
-        rw [show k + 1 + (t - 1) + 1 = k + 1 + t by omega,
-          hsep (t - 1) (by omega), hsep t ht_le] at hstep_sep
-        have hev := even_sep .pp y x (k + 1 + t)
-        rw [hsep t ht_le] at hev
+    · rw [ite_eq_right hhit] at hr
+      have hlt_t : wordDisp m v (t + 1) - wordDisp m u (t + 1) < 4 := by
+        have hprev_t := hprev t (le_refl t)
+        have hstep_sep := sep_pp_step_ge y x (k + 1 + t)
+        rw [show k + 1 + t + 1 = k + 1 + (t + 1) by omega,
+          hsep t (by omega), hsep (t + 1) (by omega)] at hstep_sep
+        have hev := even_sep .pp y x (k + 1 + (t + 1))
+        rw [hsep (t + 1) (by omega)] at hev
         rcases hev with ⟨c, hc⟩
         omega
-      refine ih (t + 1) (by omega) (by omega) (by omega) ?_ r hr
+      refine ih (t + 1) (by omega) (by omega) ?_ r hr
       intro s hs
-      rcases lt_or_eq_of_le (Nat.le_of_lt_succ hs) with hlt | rfl
-      · exact hprev s hlt
+      rcases lt_or_eq_of_le hs with hlt | rfl
+      · exact hprev s (Nat.le_of_lt_succ hlt)
       · exact hlt_t
 
 lemma dirMeetingTime_ge_of_agree {K : ℕ} {w : Fin (2 ^ K)} {x y : Path}
@@ -631,10 +661,8 @@ lemma dirMeetingTime_ge_of_agree {K : ℕ} {w : Fin (2 ^ K)} {x y : Path}
   exact (ENNReal.le_div_iff_mul_le (Or.inl (by norm_num)) (Or.inl ENNReal.ofNat_ne_top)).mpr hsum
 
 lemma dirMeetingTime_ge_of_split {k m : ℕ} {w : Fin (2 ^ k)} {u v : Fin (2 ^ m)} {x y : Path}
-    (hx : x ∈ cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + u.1, by
-      have := w.2; have := u.2; rw [show k + 1 + m = k + (m + 1) by omega, pow_add]; nlinarith⟩)
-    (hy : y ∈ cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + 2 ^ m + v.1, by
-      have := w.2; have := v.2; rw [show k + 1 + m = k + (m + 1) by omega, pow_add, pow_succ]; nlinarith⟩) :
+    (hx : x ∈ cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + u.1, mul_pow_succ_add_lt w u⟩)
+    (hy : y ∈ cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + 2 ^ m + v.1, mul_pow_succ_add_half_lt w v⟩) :
     ENNReal.ofReal (((k : ℝ) + 1) + (cmatSpec m u.1 v.1 : ℝ) / 2) ≤
       dirMeetingTime (pathToPure x) (pathToPure y) := by
   have hx_val : (prefixCode (k + 1 + m) x).1 = w.1 * 2 ^ (m + 1) + u.1 := congrArg Fin.val hx
@@ -687,7 +715,7 @@ lemma dirMeetingTime_ge_of_split {k m : ℕ} {w : Fin (2 ^ k)} {u v : Fin (2 ^ m
     rw [hx_mod] at hdx; rw [hy_mod] at hdy
     simp only [sep]
     have hdx1 : disp x (k + 1) = disp x k + 1 := by simp [disp, hxk_true, stepVal]
-    have hdy1 : disp y (k + 1) = disp y k - 1 := by simp [disp, hyk_false, stepVal]
+    have hdy1 : disp y (k + 1) = disp y k - 1 := by simp [disp, hyk_false, stepVal]; ring
     omega
   have hsep_yx : ∀ t < k + 1 + cmatSpec m u.1 v.1, sep .pp y x t ≠ 0 := by
     intro t ht
@@ -696,16 +724,20 @@ lemma dirMeetingTime_ge_of_split {k m : ℕ} {w : Fin (2 ^ k)} {u v : Fin (2 ^ m
     · set r := t - (k + 1)
       have htr : t = k + 1 + r := by omega
       rw [htr]
-      exact cmatSpecAux_sound m u.1 v.1 y x k hsep_yx_ext 1 (le_refl 1) (by omega)
-        (fun s hs => by have : s = 0 := by omega; subst this; simp [wordDisp])
+      exact cmatSpecAux_sound m u.1 v.1 y x k hsep_yx_ext 0 (Nat.zero_le m)
+        (fun s hs => by
+          have hs0 : s = 0 := Nat.eq_zero_of_le_zero hs
+          rw [hs0]; simp [wordDisp])
         r (by unfold cmatSpec at ht; omega)
   have h1 : ((k + 1 : ℕ) : ℝ≥0∞) ≤ orientedMeetingTime 1 1 (pathToPure x) (pathToPure y) := by
-    simpa [Orient.delta1, Orient.delta2] using
-      (orientedMeetingTime_pathToPure .pp x y).symm ▸ enatToENNReal_meetTime_ge hsep_xy
+    have h := enatToENNReal_meetTime_ge hsep_xy
+    rw [← orientedMeetingTime_pathToPure .pp x y] at h
+    simpa [Orient.delta1, Orient.delta2] using h
   have h2 : ((k + 1 + cmatSpec m u.1 v.1 : ℕ) : ℝ≥0∞) ≤
       orientedMeetingTime 1 1 (pathToPure y) (pathToPure x) := by
-    simpa [Orient.delta1, Orient.delta2] using
-      (orientedMeetingTime_pathToPure .pp y x).symm ▸ enatToENNReal_meetTime_ge hsep_yx
+    have h := enatToENNReal_meetTime_ge hsep_yx
+    rw [← orientedMeetingTime_pathToPure .pp y x] at h
+    simpa [Orient.delta1, Orient.delta2] using h
   have hsum : ((2 * (k + 1) + cmatSpec m u.1 v.1 : ℕ) : ℝ≥0∞) ≤
       orientedMeetingTime 1 1 (pathToPure x) (pathToPure y) +
       orientedMeetingTime 1 1 (pathToPure y) (pathToPure x) := by
@@ -738,7 +770,7 @@ private lemma sum_setLIntegral_le {α : Type*} [MeasurableSpace α] {ν : Measur
     (hdisj : ∀ i ∈ s, ∀ j ∈ s, i ≠ j → Disjoint (S i) (S j))
     (f : α → ℝ≥0∞) :
     ∑ i ∈ s, ∫⁻ x in S i, f x ∂ν ≤ ∫⁻ x in T, f x ∂ν := by
-  induction s using Finset.induction_on with
+  induction s using Finset.induction_on generalizing T with
   | empty => simp
   | @insert a s ha ih =>
     rw [Finset.sum_insert ha]
@@ -751,7 +783,7 @@ private lemma sum_setLIntegral_le {α : Type*} [MeasurableSpace α] {ν : Measur
       s.measurableSet_biUnion (fun i hi => hmeas i (Finset.mem_insert_of_mem hi))
     have hsub_s : ∀ i ∈ s, S i ⊆ ⋃ j ∈ s, S j :=
       fun i hi => Set.subset_biUnion_of_mem hi
-    have hle_s := ih
+    have hle_s := ih (⋃ j ∈ s, S j)
       (fun i hi => hmeas i (Finset.mem_insert_of_mem hi))
       hsub_s
       (fun i hi j hj hij => hdisj i (Finset.mem_insert_of_mem hi)
@@ -772,7 +804,7 @@ private lemma const_mul_prod_le_setLIntegral (μ : Measure Path) [IsProbabilityM
     c * (μ A * μ B) ≤ ∫⁻ p in A ×ˢ B, f p ∂(μ.prod μ) := by
   calc c * (μ A * μ B)
       = c * (μ.prod μ) (A ×ˢ B) := by rw [Measure.prod_prod]
-    _ = ∫⁻ _ in A ×ˢ B, c ∂(μ.prod μ) := (setLIntegral_const c).symm
+    _ = ∫⁻ _ in A ×ˢ B, c ∂(μ.prod μ) := (setLIntegral_const (A ×ˢ B) c).symm
     _ ≤ ∫⁻ p in A ×ˢ B, f p ∂(μ.prod μ) :=
         lintegral_mono_ae
           (ae_restrict_of_forall_mem (hA.prod hB) fun ⟨x, y⟩ ⟨hx, hy⟩ => hfc x hx y hy)
@@ -792,7 +824,7 @@ private def agreeTo (K : ℕ) : Set (Path × Path) :=
 
 private lemma measurableSet_agreeTo (K : ℕ) : MeasurableSet (agreeTo K) := by
   have heq : agreeTo K = ⋃ w : Fin (2 ^ K), (cyl K w ×ˢ cyl K w) := by
-    ext ⟨x, y⟩; simp [agreeTo, cyl]
+    ext ⟨x, y⟩; simp [agreeTo, cyl, eq_comm]
   rw [heq]
   exact MeasurableSet.iUnion fun w => (measurableSet_cyl K w).prod (measurableSet_cyl K w)
 
@@ -850,22 +882,16 @@ lemma bellman_depth_bounds (μ : Measure Path) [IsProbabilityMeasure μ] (m K : 
   have hdiff : ∀ k : ℕ,
       (∑ w : Fin (2 ^ k), ∑ u : Fin (2 ^ m), ∑ v : Fin (2 ^ m),
         ENNReal.ofReal (((k : ℝ) + 1) + (cmatSpec m u.1 v.1 : ℝ) / 2) *
-          (μ (cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + u.1, by
-              have := w.2; have := u.2; rw [show k + 1 + m = k + (m + 1) by omega, pow_add]; nlinarith⟩) *
-           μ (cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + 2 ^ m + v.1, by
-              have := w.2; have := v.2; rw [show k + 1 + m = k + (m + 1) by omega, pow_add, pow_succ]; nlinarith⟩) +
-           μ (cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + 2 ^ m + v.1, by
-              have := w.2; have := v.2; rw [show k + 1 + m = k + (m + 1) by omega, pow_add, pow_succ]; nlinarith⟩) *
-           μ (cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + u.1, by
-              have := w.2; have := u.2; rw [show k + 1 + m = k + (m + 1) by omega, pow_add]; nlinarith⟩))) ≤
+          (μ (cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + u.1, mul_pow_succ_add_lt w u⟩) *
+           μ (cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + 2 ^ m + v.1, mul_pow_succ_add_half_lt w v⟩) +
+           μ (cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + 2 ^ m + v.1, mul_pow_succ_add_half_lt w v⟩) *
+           μ (cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + u.1, mul_pow_succ_add_lt w u⟩))) ≤
         ∫⁻ p in diffAt k, f p ∂(μ.prod μ) := by
     intro k
     let c0 (w : Fin (2 ^ k)) (u : Fin (2 ^ m)) : Set Path :=
-      cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + u.1, by
-        have := w.2; have := u.2; rw [show k + 1 + m = k + (m + 1) by omega, pow_add]; nlinarith⟩
+      cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + u.1, mul_pow_succ_add_lt w u⟩
     let c1 (w : Fin (2 ^ k)) (v : Fin (2 ^ m)) : Set Path :=
-      cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + 2 ^ m + v.1, by
-        have := w.2; have := v.2; rw [show k + 1 + m = k + (m + 1) by omega, pow_add, pow_succ]; nlinarith⟩
+      cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + 2 ^ m + v.1, mul_pow_succ_add_half_lt w v⟩
     have hc_disj : ∀ w₁ w₂ u₁ v₂, Disjoint (c0 w₁ u₁) (c1 w₂ v₂) := fun w₁ w₂ u₁ v₂ => by
       refine cyl_disjoint ?_
       intro h; have hv := congrArg Fin.val h; dsimp at hv
@@ -896,7 +922,7 @@ lemma bellman_depth_bounds (μ : Measure Path) [IsProbabilityMeasure μ] (m K : 
           Nat.mul_add_div hpm, Nat.div_eq_of_lt u.2, add_zero] at hdk1
         have hm := prefixCode_mod_two k p
         rw [← hdk1] at hm
-        refine ⟨hk, by cases h : p k <;> simp_all⟩
+        refine ⟨hk, by cases h : p k <;> simp_all <;> omega⟩
       have hmem1 : ∀ p, p ∈ c1 w v → (prefixCode k p).1 = w.1 ∧ p k = false := by
         intro p hp
         have hpv : (prefixCode (k + 1 + m) p).1 = w.1 * 2 ^ (m + 1) + 2 ^ m + v.1 := congrArg Fin.val hp
@@ -912,7 +938,7 @@ lemma bellman_depth_bounds (μ : Measure Path) [IsProbabilityMeasure μ] (m K : 
           Nat.mul_add_div hpm, Nat.div_eq_of_lt v.2, add_zero] at hdk1
         have hm := prefixCode_mod_two k p
         rw [← hdk1] at hm
-        refine ⟨hk, by cases h : p k <;> simp_all⟩
+        refine ⟨hk, by cases h : p k <;> simp_all <;> omega⟩
       rcases hxy with ⟨hx, hy⟩ | ⟨hx, hy⟩
       · obtain ⟨hxk, hxt⟩ := hmem0 x hx
         obtain ⟨hyk, hyf⟩ := hmem1 y hy
@@ -957,6 +983,7 @@ lemma bellman_depth_bounds (μ : Measure Path) [IsProbabilityMeasure μ] (m K : 
             rw [mul_comm w₁.1 _, Nat.mul_add_div hpm1, Nat.div_eq_of_lt hu1,
                 mul_comm w₂.1 _, Nat.mul_add_div hpm1, Nat.div_eq_of_lt hu2] at this
             omega
+          rw [hw] at hv
           exact ⟨Fin.ext hw, Fin.ext (by omega)⟩
         have hc1_eq : ∀ p, p ∈ c1 w₁ v₁ → p ∈ c1 w₂ v₂ → w₁ = w₂ ∧ v₁ = v₂ := by
           intro p h1 h2
@@ -970,6 +997,7 @@ lemma bellman_depth_bounds (μ : Measure Path) [IsProbabilityMeasure μ] (m K : 
             rw [add_assoc, mul_comm w₁.1 _, Nat.mul_add_div hpm1, Nat.div_eq_of_lt hv1,
                 add_assoc, mul_comm w₂.1 _, Nat.mul_add_div hpm1, Nat.div_eq_of_lt hv2] at this
             omega
+          rw [hw] at hv
           exact ⟨Fin.ext hw, Fin.ext (by omega)⟩
         rw [Set.disjoint_left]
         rintro ⟨x, y⟩ (⟨hx1, hy1⟩ | ⟨hx1, hy1⟩) (⟨hx2, hy2⟩ | ⟨hx2, hy2⟩)
@@ -1001,7 +1029,7 @@ lemma bellman_depth_bounds (μ : Measure Path) [IsProbabilityMeasure μ] (m K : 
   have htotal_enn :
       (∑ k ∈ Finset.range K, ∫⁻ p in diffAt k, f p ∂(μ.prod μ)) +
         (∫⁻ p in agreeTo K, f p ∂(μ.prod μ)) ≤ I := by
-    have h1 := sum_setLIntegral_le (Finset.range K) diffAt (⋃ k ∈ Finset.range K, diffAt k)
+    have h1 := sum_setLIntegral_le (ν := μ.prod μ) (Finset.range K) diffAt (⋃ k ∈ Finset.range K, diffAt k)
       (fun k _ => measurableSet_diffAt k)
       (fun k hk => Set.subset_biUnion_of_mem hk)
       hdiff_disj f
@@ -1040,14 +1068,10 @@ lemma bellman_depth_bounds (μ : Measure Path) [IsProbabilityMeasure μ] (m K : 
     have hlhs_eq :
         (∑ w : Fin (2 ^ k), ∑ u : Fin (2 ^ m), ∑ v : Fin (2 ^ m),
           ENNReal.ofReal (((k : ℝ) + 1) + (cmatSpec m u.1 v.1 : ℝ) / 2) *
-            (μ (cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + u.1, by
-                have := w.2; have := u.2; rw [show k + 1 + m = k + (m + 1) by omega, pow_add]; nlinarith⟩) *
-             μ (cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + 2 ^ m + v.1, by
-                have := w.2; have := v.2; rw [show k + 1 + m = k + (m + 1) by omega, pow_add, pow_succ]; nlinarith⟩) +
-             μ (cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + 2 ^ m + v.1, by
-                have := w.2; have := v.2; rw [show k + 1 + m = k + (m + 1) by omega, pow_add, pow_succ]; nlinarith⟩) *
-             μ (cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + u.1, by
-                have := w.2; have := u.2; rw [show k + 1 + m = k + (m + 1) by omega, pow_add]; nlinarith⟩))).toReal =
+            (μ (cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + u.1, mul_pow_succ_add_lt w u⟩) *
+             μ (cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + 2 ^ m + v.1, mul_pow_succ_add_half_lt w v⟩) +
+             μ (cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + 2 ^ m + v.1, mul_pow_succ_add_half_lt w v⟩) *
+             μ (cyl (k + 1 + m) ⟨w.1 * 2 ^ (m + 1) + u.1, mul_pow_succ_add_lt w u⟩))).toReal =
         ∑ w : Fin (2 ^ k), ∑ u : Fin (2 ^ m), ∑ v : Fin (2 ^ m),
           (((k : ℝ) + 1) + (cmatSpec m u.1 v.1 : ℝ) / 2) *
             (2 * nodeSubProb μ m k w ⟨u.1, by have := u.2; rw [pow_succ]; omega⟩ *
@@ -1073,11 +1097,10 @@ lemma bellman_depth_bounds (μ : Measure Path) [IsProbabilityMeasure μ] (m K : 
           (ENNReal.mul_ne_top (measure_ne_top μ _) (measure_ne_top μ _)),
         ENNReal.toReal_mul, ENNReal.toReal_mul]
       have hidx : (⟨w.1 * 2 ^ (m + 1) + (2 ^ m + v.1), by
-          have := w.2; have := v.2; rw [show k + 1 + m = k + (m + 1) by omega, pow_add, pow_succ]; nlinarith⟩ :
+          have := mul_pow_succ_add_half_lt w v; omega⟩ :
           Fin (2 ^ (k + 1 + m))) =
-        ⟨w.1 * 2 ^ (m + 1) + 2 ^ m + v.1, by
-          have := w.2; have := v.2; rw [show k + 1 + m = k + (m + 1) by omega, pow_add, pow_succ]; nlinarith⟩ := by
-        ext; omega
+        ⟨w.1 * 2 ^ (m + 1) + 2 ^ m + v.1, mul_pow_succ_add_half_lt w v⟩ := by
+        apply Fin.ext; dsimp only; omega
       unfold nodeSubProb cylProb
       simp only [hidx]; ring
     linarith
@@ -1121,7 +1144,7 @@ lemma bellman_depth_bounds (μ : Measure Path) [IsProbabilityMeasure μ] (m K : 
       else if 2 ^ m ≤ a.1 ∧ b.1 < 2 ^ m then (cmatSpec m b.1 (a.1 - 2 ^ m) : ℝ) / 2
       else 0
     have hdecomp : ∀ a b, f1Real m a b * z a * z b = z a * z b + cHalf a b * z a * z b := by
-      intro a b; unfold f1Real cHalf
+      intro a b; dsimp only [f1Real, cHalf]
       split_ifs <;> ring
     simp_rw [hdecomp, Finset.sum_add_distrib]
     congr 1
@@ -1179,7 +1202,7 @@ lemma bellman_depth_bounds (μ : Measure Path) [IsProbabilityMeasure μ] (m K : 
       refine Finset.sum_congr rfl fun u _ => ?_
       rw [← Finset.sum_add_distrib]
       refine Finset.sum_congr rfl fun v _ => by ring
-  have hmargin : ∀ k (w : Fin (2 ^ k)),
+  have hmargin : ∀ (k : ℕ) (w : Fin (2 ^ k)),
       2 * ((k : ℝ) + 1) *
         cylProb μ (k + 1) ⟨2 * w.1, by have := w.2; rw [pow_succ]; omega⟩ *
         cylProb μ (k + 1) ⟨2 * w.1 + 1, by have := w.2; rw [pow_succ]; omega⟩ =
@@ -1193,15 +1216,13 @@ lemma bellman_depth_bounds (μ : Measure Path) [IsProbabilityMeasure μ] (m K : 
     have hs1 := cylProb_sum_ext μ (k + 1) m
       ⟨2 * w.1 + 1, by have := w.2; rw [pow_succ]; omega⟩
     have heq0 : ∀ u : Fin (2 ^ m),
-        cylProb μ (k + 1 + m) ⟨(2 * w.1) * 2 ^ m + u.1, by
-          have := w.2; have := u.2; rw [pow_add, pow_succ]; nlinarith⟩ =
+        cylProb μ (k + 1 + m) ⟨(2 * w.1) * 2 ^ m + u.1, mul_pow_add_lt ⟨2 * w.1, by have := w.2; rw [pow_succ]; omega⟩ u⟩ =
         nodeSubProb μ m k w ⟨u.1, by have := u.2; rw [pow_succ]; omega⟩ := fun u => by
-      unfold nodeSubProb; congr 1; ext; dsimp; rw [pow_succ]; ring
+      unfold nodeSubProb; congr 1; apply Fin.ext; dsimp only; rw [pow_succ]; ring
     have heq1 : ∀ v : Fin (2 ^ m),
-        cylProb μ (k + 1 + m) ⟨(2 * w.1 + 1) * 2 ^ m + v.1, by
-          have := w.2; have := v.2; rw [pow_add, pow_succ]; nlinarith⟩ =
+        cylProb μ (k + 1 + m) ⟨(2 * w.1 + 1) * 2 ^ m + v.1, mul_pow_add_lt ⟨2 * w.1 + 1, by have := w.2; rw [pow_succ]; omega⟩ v⟩ =
         nodeSubProb μ m k w ⟨2 ^ m + v.1, by have := v.2; rw [pow_succ]; omega⟩ := fun v => by
-      unfold nodeSubProb; congr 1; ext; dsimp; rw [pow_succ]; ring
+      unfold nodeSubProb; congr 1; apply Fin.ext; dsimp only; rw [pow_succ]; ring
     simp_rw [heq0] at hs0; simp_rw [heq1] at hs1
     rw [← hs0, ← hs1, mul_assoc (2 * ((k : ℝ) + 1)), Finset.sum_mul_sum, Finset.mul_sum]
     refine Finset.sum_congr rfl fun u _ => ?_
@@ -1267,14 +1288,20 @@ theorem directedRendezvousValue_ge_of_bellman
   -- Pull `dirExpectedTime` on `μ.map pathToPure` back to `μ.prod μ`
   have hexp_eq :
       dirExpectedTime ⟨μ.map pathToPure,
-        Measure.isProbabilityMeasure_map measurable_pathToPure.aemeasurable⟩ =
+        (Measure.isProbabilityMeasure_map_iff measurable_pathToPure.aemeasurable).2 hμ⟩ =
       ∫⁻ p : Path × Path, dirMeetingTime (pathToPure p.1) (pathToPure p.2) ∂(μ.prod μ) := by
     unfold dirExpectedTime
-    haveI : IsProbabilityMeasure (μ.map pathToPure) :=
-      Measure.isProbabilityMeasure_map measurable_pathToPure.aemeasurable
+    have : IsProbabilityMeasure (μ.map pathToPure) :=
+      (Measure.isProbabilityMeasure_map_iff measurable_pathToPure.aemeasurable).2 hμ
+    dsimp only []
     rw [lintegral_prod _ measurable_dirMeetingTime.aemeasurable]
-    rw [lintegral_prod _ (measurable_dirMeetingTime.comp
-      (measurable_pathToPure.prodMap measurable_pathToPure)).aemeasurable]
+    have hprod_eq :
+        (∫⁻ p : Path × Path, dirMeetingTime (pathToPure p.1) (pathToPure p.2) ∂(μ.prod μ)) =
+          ∫⁻ p₁, ∫⁻ p₂, dirMeetingTime (pathToPure p₁) (pathToPure p₂) ∂μ ∂μ :=
+      lintegral_prod (fun p : Path × Path => dirMeetingTime (pathToPure p.1) (pathToPure p.2))
+        (measurable_dirMeetingTime.comp
+          (measurable_pathToPure.prodMap measurable_pathToPure)).aemeasurable
+    rw [hprod_eq]
     have hinner : ∀ s₁ : PureStrategy,
         ∫⁻ s₂, dirMeetingTime s₁ s₂ ∂(μ.map pathToPure) =
           ∫⁻ p₂, dirMeetingTime s₁ (pathToPure p₂) ∂μ := fun s₁ =>
@@ -1301,7 +1328,8 @@ theorem directedRendezvousValue_ge_of_bellman
   have hB0 : 0 ≤ B := Finset.sum_nonneg fun _ _ => Finset.sum_nonneg fun _ _ => abs_nonneg _
   have hB : ∀ u v, |(Q u v : ℝ)| ≤ B := fun u v =>
     le_trans (Finset.single_le_sum (fun v' _ => abs_nonneg (Q u v' : ℝ)) (Finset.mem_univ v))
-      (Finset.single_le_sum (fun u' _ => Finset.sum_nonneg fun _ _ => abs_nonneg _)
+      (Finset.single_le_sum (f := fun u' => ∑ v' : Fin (2 ^ m), |(Q u' v' : ℝ)|)
+        (fun u' _ => Finset.sum_nonneg fun _ _ => abs_nonneg _)
         (Finset.mem_univ u))
   -- For every `K : ℕ`, `K * (Pnum - Qden * V) ≤ 2 * Dscale * B * V`
   have hkey : ∀ K : ℕ, (K : ℝ) * (Pnum - Qden * V) ≤ 2 * Dscale * B * V := by
@@ -1313,11 +1341,18 @@ theorem directedRendezvousValue_ge_of_bellman
       have hp0 : bellmanPhi μ m Q 0 =
           ∑ u : Fin (2 ^ m), ∑ v : Fin (2 ^ m), (Q u v : ℝ) * cylProb μ m u * cylProb μ m v := by
         unfold bellmanPhi
-        rw [Fin.sum_univ_one]
-        simp only [Fin.val_zero, zero_mul, zero_add, Nat.zero_add]
+        have huniv : (Finset.univ : Finset (Fin (2 ^ 0))) = {⟨0, by norm_num⟩} := by
+          ext x; simp only [Finset.mem_univ, Finset.mem_singleton, true_iff]
+          apply Fin.ext; dsimp only; have := x.2; omega
+        rw [huniv, Finset.sum_singleton]
         refine Finset.sum_congr rfl fun u _ => Finset.sum_congr rfl fun v _ => ?_
-        rfl
-      linarith
+        have hcyl : ∀ (n₁ n₂ : ℕ) (hn : n₁ = n₂) (x : Fin (2 ^ n₁)) (y : Fin (2 ^ n₂)),
+            x.1 = y.1 → cylProb μ n₁ x = cylProb μ n₂ y := by
+          intro n₁ n₂ hn x y hxy; subst hn; congr 1; exact Fin.ext hxy
+        congr 1
+        · congr 1; exact hcyl _ _ (Nat.zero_add m) _ _ (by simp)
+        · exact hcyl _ _ (Nat.zero_add m) _ _ (by simp)
+      rw [hp0]; linarith
     have htele : 2 * Dscale * (bellmanPhi μ m Q 0 - bellmanPhi μ m Q K) ≤ Qden * V := by
       rw [bellmanPhi_telescope μ m Q K, Finset.mul_sum]
       calc ∑ k ∈ Finset.range K, 2 * Dscale * ∑ w : Fin (2 ^ k),

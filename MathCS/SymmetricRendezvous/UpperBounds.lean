@@ -195,8 +195,8 @@ private lemma blockDisp_ofFn_eq_prefixIntPos {n : ℕ} (g : Fin n → Bool) :
       induction k with
       | zero => simp [prefixIntPos]
       | succ k ihk =>
-        simp only [prefixIntPos, dif_pos (by omega : k < n), dif_pos (by omega : k + 1 < n + 1)]
-        rw [ihk (by omega)]
+        rw [prefixIntPos, dite_eq_left (by omega : k + 1 < n + 1),
+            ihk (by omega), prefixIntPos, dite_eq_left (by omega : k < n)]
         change stepVal (g 0) + prefixIntPos (fun i : Fin n => g i.succ) k +
             stepVal (g ⟨k + 1, by omega⟩) =
           stepVal (g 0) + (prefixIntPos (fun i : Fin n => g i.succ) k +
@@ -227,7 +227,8 @@ noncomputable def upperCertL27 : UpperCertL27 where
       · rw [List.head?_eq_some_iff]
         refine ⟨(List.ofFn (wordToBlock 27 e.1)).tail, ?_⟩
         rw [List.ofFn_succ]
-        simp [hsp.2.1]
+        simp only [List.tail_cons, List.cons.injEq, and_true]
+        exact hsp.2.1
       · rw [blockDisp_ofFn_eq_prefixIntPos, hsp.2.2]
     totalWeight_pos := by norm_num [D_UPPER]
     weights_sum := exists_L27_witness_and_specs.1

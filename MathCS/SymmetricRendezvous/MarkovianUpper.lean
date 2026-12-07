@@ -50,11 +50,6 @@ private lemma disp_zero_compat (g : Path) : disp g 0 = 0 := rfl
 private lemma disp_succ_compat (g : Path) (k : ℕ) :
     disp g (k + 1) = disp g k + stepVal (g k) := rfl
 
-private lemma orientedMeetingTime_le_of_eq {δ₁ δ₂ : ℝ} {s₁ s₂ : PureStrategy} {r : NNReal}
-    (h : δ₁ * s₁.pos r = 2 + δ₂ * s₂.pos r) :
-    orientedMeetingTime δ₁ δ₂ s₁ s₂ ≤ (r : ℝ≥0∞) :=
-  sInf_le ⟨r, rfl, h⟩
-
 private lemma orientedMeetingTime_attained_path {σ₁ σ₂ : ℤ}
     (hσ₁ : σ₁ = 1 ∨ σ₁ = -1) (hσ₂ : σ₂ = 1 ∨ σ₂ = -1)
     {p₁ p₂ : Path}
@@ -65,15 +60,17 @@ private lemma orientedMeetingTime_attained_path {σ₁ σ₂ : ℤ}
   classical
   have hexO : ∃ o : Orient, o.delta1 = (σ₁ : ℝ) ∧ o.delta2 = (σ₂ : ℝ) := by
     rcases hσ₁ with rfl | rfl <;> rcases hσ₂ with rfl | rfl
-    · exact ⟨.pp, rfl, rfl⟩
-    · exact ⟨.pm, rfl, rfl⟩
-    · exact ⟨.mp, rfl, rfl⟩
-    · exact ⟨.mm, rfl, rfl⟩
+    · exact ⟨.pp, by norm_num [Orient.delta1], by norm_num [Orient.delta2]⟩
+    · exact ⟨.pm, by norm_num [Orient.delta1], by norm_num [Orient.delta2]⟩
+    · exact ⟨.mp, by norm_num [Orient.delta1], by norm_num [Orient.delta2]⟩
+    · exact ⟨.mm, by norm_num [Orient.delta1], by norm_num [Orient.delta2]⟩
   obtain ⟨o, h1, h2⟩ := hexO
   rw [← h1, ← h2] at hfin ⊢
   rw [orientedMeetingTime_pathToPure] at hfin ⊢
   have hne : meetTime o p₁ p₂ ≠ ⊤ := by
-    intro ht; rw [ht, enatToENNReal] at hfin; exact lt_irrefl _ hfin
+    intro ht
+    rw [ht, enatToENNReal.eq_def] at hfin
+    exact lt_irrefl _ hfin
   have hex : ∃ t : ℕ, meetsAt o p₁ p₂ t := by
     by_contra hno
     apply hne
@@ -398,8 +395,7 @@ noncomputable def markovMixed {K : ℕ} (n : ℕ) (hn : 0 < n)
   measure := (markovSeqMeasure w hD).map (pathToPure ∘ blockSeqToGrid n hn gens)
   isProb := by
     haveI := isProbabilityMeasure_markovSeqMeasure w hD
-    exact Measure.isProbabilityMeasure_map
-      (measurable_pathToPure.comp (measurable_blockSeqToGrid n hn gens)).aemeasurable
+    exact inferInstance
 
 /-! ## Prefix and Shift Identities for Concatenated Blocks -/
 
@@ -413,7 +409,7 @@ lemma disp_blockSeqToGrid_le {K : ℕ} (n : ℕ) (hn : 0 < n)
     disp (blockSeqToGrid n hn gens (seqCons ((i, b), ω'))) m =
       stepVal b * prefixIntPos (gens i) m := by
   induction m with
-  | zero => simp [prefixIntPos]
+  | zero => simp [disp, prefixIntPos]
   | succ m ih =>
     have hlt : m < n := by omega
     rw [disp_succ_compat, prefixIntPos, dite_eq_left hlt, ih (by omega), mul_add]
@@ -436,7 +432,7 @@ private lemma disp_shift {G G' : Path} {n : ℕ} (hshift : ∀ u, G (n + u) = G'
     (k : ℕ) :
     disp G (n + k) = disp G n + disp G' k := by
   induction k with
-  | zero => simp
+  | zero => simp [disp]
   | succ k ih =>
     rw [← Nat.add_assoc, disp_succ_compat, disp_succ_compat, ih, hshift k, add_assoc]
 
@@ -846,7 +842,6 @@ lemma lintegral_orientedMeetingTime_markov_le {K n : ℕ} (hn : 0 < n)
   rw [hiSup_eq]
   exact iSup_le hEk_le
 
-/-- Main `n`-Markovian distance-preserving upper bound on Alpern's symmetric rendezvous value `R^s`. -/
 /-- Expected symmetric meeting time bound for the explicit `n`-Markovian strategy `markovMixed`. -/
 theorem symmExpectedTime_markovMixed_le {K n : ℕ} (hn : 0 < n)
     (gens : Fin K → Fin n → Bool) (w : Fin K → ℕ)

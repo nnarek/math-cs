@@ -7,6 +7,7 @@ public import MathCS.SymmetricRendezvous.UpperCertData
 -/
 
 set_option autoImplicit false
+set_option maxRecDepth 100000
 
 @[expose] public section
 set_option maxHeartbeats 12000000

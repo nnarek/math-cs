@@ -55,15 +55,14 @@ namespace MathCS.SymmetricRendezvous
 def ltQInt (m : ℕ) (Q : Fin (2 ^ m) → Fin (2 ^ m) → ℤ)
     (a b : Fin (2 ^ (m + 1))) : ℤ :=
   let n := 2 ^ m
-  have ha : a.1 / 2 < n := by
-    have := a.2; rw [pow_succ] at this; omega
-  have hb : b.1 / 2 < n := by
-    have := b.2; rw [pow_succ] at this; omega
+  have ha2 : a.1 < 2 * n := lt_of_lt_of_eq a.2 (by dsimp only [n]; rw [pow_succ, mul_comm])
+  have hb2 : b.1 < 2 * n := lt_of_lt_of_eq b.2 (by dsimp only [n]; rw [pow_succ, mul_comm])
+  have ha : a.1 / 2 < n := by omega
+  have hb : b.1 / 2 < n := by omega
   let base := Q ⟨a.1 / 2, ha⟩ ⟨b.1 / 2, hb⟩
   if h1 : a.1 < n ∧ b.1 < n then base - Q ⟨a.1, h1.1⟩ ⟨b.1, h1.2⟩
   else if h2 : n ≤ a.1 ∧ n ≤ b.1 then
-    base - Q ⟨a.1 - n, by have := a.2; rw [pow_succ] at this; omega⟩
-             ⟨b.1 - n, by have := b.2; rw [pow_succ] at this; omega⟩
+    base - Q ⟨a.1 - n, by omega⟩ ⟨b.1 - n, by omega⟩
   else base
 
 /-- Exact closing-time cost matrix `F₁[a, b]`: `1` on same-first-step blocks, and
@@ -94,7 +93,7 @@ private lemma s0_pair_le {i j : Fin H0_DIM} (hij : i.1 ≤ j.1) :
         targetMat0 ⟨i.1, by omega⟩ ⟨j.1, by omega⟩ ∧
     (∑ k : Fin H0_DIM, lowerCertL0p i k * lowerCertL0p j k) -
       (∑ k : Fin H0_DIM, lowerCertL0m i k * lowerCertL0m j k) ≤
-        targetMat0 ⟨i.1, by omega⟩ ⟨255 - j.1, by omega⟩ := by
+        targetMat0 ⟨i.1, by omega⟩ ⟨255 - j.1, by have := j.2; dsimp [H0_DIM] at *; omega⟩ := by
   by_cases h1 : i.1 < 17
   · exact checkRangeGoS0_allRows_sound 0 17 lowerCert_s0Shard0 (by omega) h1 hij
   · by_cases h2 : i.1 < 37
@@ -107,11 +106,14 @@ private lemma s1_pair_le {i j : Fin H1_DIM} (hij : i.1 ≤ j.1) :
     (∑ k : Fin H1_DIM, lowerCertL1p i k * lowerCertL1p j k) +
       (∑ k : Fin H1_DIM, lowerCertL1m i k * lowerCertL1m j k) ≤
         (Q_DEN_M8 : ℤ) - 2 * (D_SCALE : ℤ) *
-          (qIntM8 ⟨i.1 / 2, by omega⟩ ⟨j.1 / 2, by omega⟩ - qIntM8 i j) ∧
+          (qIntM8 ⟨i.1 / 2, by have := i.2; dsimp [H1_DIM] at *; omega⟩
+            ⟨j.1 / 2, by have := j.2; dsimp [H1_DIM] at *; omega⟩ - qIntM8 i j) ∧
     (∑ k : Fin H1_DIM, lowerCertL1p i k * lowerCertL1p j k) -
       (∑ k : Fin H1_DIM, lowerCertL1m i k * lowerCertL1m j k) ≤
         (Q_DEN_M8 : ℤ) + (D_SQ : ℤ) * (cmatSpec 8 i.1 (255 - j.1) : ℤ) -
-          2 * (D_SCALE : ℤ) * qIntM8 ⟨i.1 / 2, by omega⟩ ⟨(511 - j.1) / 2, by omega⟩ := by
+          2 * (D_SCALE : ℤ) * qIntM8
+            ⟨i.1 / 2, by have := i.2; dsimp [H1_DIM] at *; omega⟩
+            ⟨(511 - j.1) / 2, by omega⟩ := by
   by_cases h0 : i.1 < 8
   · exact checkRangeGoS1_allRows_sound 0 8 lowerCert_s1Shard0 (by omega) h0 hij
   · by_cases h1 : i.1 < 16
@@ -158,37 +160,40 @@ private lemma targetMat0_centrosym (u v : Fin (2 * H0_DIM)) :
 private lemma targetMat1_centrosym (a b : Fin (2 * H1_DIM)) :
     targetMat1 ⟨2 * H1_DIM - 1 - a.1, by omega⟩ ⟨2 * H1_DIM - 1 - b.1, by omega⟩ =
       targetMat1 a b := by
-  have h511a : 2 * H1_DIM - 1 - a.1 = 511 - a.1 := rfl
-  have h511b : 2 * H1_DIM - 1 - b.1 = 511 - b.1 := rfl
+  have ha512 : a.1 < 512 := a.2
+  have hb512 : b.1 < 512 := b.2
   have hltQ : ltQInt 8 qIntM8 ⟨511 - a.1, by omega⟩ ⟨511 - b.1, by omega⟩ =
       ltQInt 8 qIntM8 a b := by
     unfold ltQInt
-    have hdiva : (511 - a.1) / 2 = 255 - a.1 / 2 := by have := a.2; dsimp [H1_DIM] at *; omega
-    have hdivb : (511 - b.1) / 2 = 255 - b.1 / 2 := by have := b.2; dsimp [H1_DIM] at *; omega
+    have hdiva : (511 - a.1) / 2 = 255 - a.1 / 2 := by omega
+    have hdivb : (511 - b.1) / 2 = 255 - b.1 / 2 := by omega
     have hbase : qIntM8 ⟨(511 - a.1) / 2, by omega⟩ ⟨(511 - b.1) / 2, by omega⟩ =
         qIntM8 ⟨a.1 / 2, by omega⟩ ⟨b.1 / 2, by omega⟩ := by
       have ha' : (⟨(511 - a.1) / 2, by omega⟩ : Fin 256) = ⟨255 - a.1 / 2, by omega⟩ := by
-        ext; exact hdiva
+        apply Fin.ext; dsimp only; exact hdiva
       have hb' : (⟨(511 - b.1) / 2, by omega⟩ : Fin 256) = ⟨255 - b.1 / 2, by omega⟩ := by
-        ext; exact hdivb
+        apply Fin.ext; dsimp only; exact hdivb
       rw [ha', hb']
       exact qIntM8_centrosym ⟨a.1 / 2, by omega⟩ ⟨b.1 / 2, by omega⟩
     dsimp only []
-    by_cases ha : a.1 < 256 <;> by_cases hb : b.1 < 256
-    · rw [dif_neg (by omega), dif_pos (by omega), dif_pos ⟨ha, hb⟩, hbase]
-      congr 1
-      have h1 : (⟨511 - a.1 - 256, by omega⟩ : Fin 256) = ⟨255 - a.1, by omega⟩ := by ext; omega
-      have h2 : (⟨511 - b.1 - 256, by omega⟩ : Fin 256) = ⟨255 - b.1, by omega⟩ := by ext; omega
-      rw [h1, h2]; exact qIntM8_centrosym ⟨a.1, ha⟩ ⟨b.1, hb⟩
-    · rw [dif_neg (by omega), dif_neg (by omega), dif_neg (by omega), dif_neg (by omega), hbase]
-    · rw [dif_neg (by omega), dif_neg (by omega), dif_neg (by omega), dif_neg (by omega), hbase]
-    · rw [dif_pos (by omega), dif_neg (by omega), dif_pos (by omega), hbase]
-      congr 1
-      have h1 : (⟨511 - a.1, by omega⟩ : Fin 256) = ⟨255 - (a.1 - 256), by omega⟩ := by ext; omega
-      have h2 : (⟨511 - b.1, by omega⟩ : Fin 256) = ⟨255 - (b.1 - 256), by omega⟩ := by ext; omega
-      rw [h1, h2]
-      exact qIntM8_centrosym ⟨a.1 - 256, by have := a.2; dsimp [H1_DIM] at *; omega⟩
-        ⟨b.1 - 256, by have := b.2; dsimp [H1_DIM] at *; omega⟩
+    split_ifs <;> try omega
+    · have h1 : (⟨511 - a.1, by omega⟩ : Fin 256) = ⟨255 - (a.1 - 256), by omega⟩ := by
+        apply Fin.ext; dsimp only; omega
+      have h2 : (⟨511 - b.1, by omega⟩ : Fin 256) = ⟨255 - (b.1 - 256), by omega⟩ := by
+        apply Fin.ext; dsimp only; omega
+      have hq : qIntM8 ⟨511 - a.1, by omega⟩ ⟨511 - b.1, by omega⟩ =
+          qIntM8 ⟨a.1 - 2 ^ 8, by omega⟩ ⟨b.1 - 2 ^ 8, by omega⟩ := by
+        rw [h1, h2]; exact qIntM8_centrosym ⟨a.1 - 256, by omega⟩ ⟨b.1 - 256, by omega⟩
+      rw [hbase, hq]
+    · have h1 : (⟨511 - a.1 - 2 ^ 8, by omega⟩ : Fin 256) = ⟨255 - a.1, by omega⟩ := by
+        apply Fin.ext; dsimp only; omega
+      have h2 : (⟨511 - b.1 - 2 ^ 8, by omega⟩ : Fin 256) = ⟨255 - b.1, by omega⟩ := by
+        apply Fin.ext; dsimp only; omega
+      have hq : qIntM8 ⟨511 - a.1 - 2 ^ 8, by omega⟩ ⟨511 - b.1 - 2 ^ 8, by omega⟩ =
+          qIntM8 ⟨a.1, by omega⟩ ⟨b.1, by omega⟩ := by
+        rw [h1, h2]; exact qIntM8_centrosym ⟨a.1, by omega⟩ ⟨b.1, by omega⟩
+      rw [hbase, hq]
+    all_goals exact hbase
   have hcExt :
       (if 511 - a.1 < 256 ∧ 256 ≤ 511 - b.1 then cmatSpec 8 (511 - a.1) (511 - b.1 - 256)
        else if 256 ≤ 511 - a.1 ∧ 511 - b.1 < 256 then cmatSpec 8 (511 - b.1) (511 - a.1 - 256)
@@ -196,27 +201,32 @@ private lemma targetMat1_centrosym (a b : Fin (2 * H1_DIM)) :
       (if a.1 < 256 ∧ 256 ≤ b.1 then cmatSpec 8 a.1 (b.1 - 256)
        else if 256 ≤ a.1 ∧ b.1 < 256 then cmatSpec 8 b.1 (a.1 - 256)
        else 0) := by
-    have ha512 : a.1 < 512 := a.2
-    have hb512 : b.1 < 512 := b.2
     by_cases ha : a.1 < 256 <;> by_cases hb : b.1 < 256
-    · rw [if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega)]
-    · rw [if_neg (by omega), if_pos (by omega), if_pos (by omega)]
+    · rw [ite_eq_right (by omega), ite_eq_right (by omega),
+        ite_eq_right (by omega), ite_eq_right (by omega)]
+    · rw [ite_eq_right (by omega), ite_eq_left (by omega), ite_eq_left (by omega)]
       have hsub1 : 511 - a.1 - 256 = 255 - a.1 := by omega
       have hsub2 : 511 - b.1 = 255 - (b.1 - 256) := by omega
       rw [hsub1, hsub2]
       have hsym := cmatSpec_symm_rev (m := 8) (i := 255 - (b.1 - 256)) (j := a.1)
         (by omega) (by omega)
       simpa [show 255 - (255 - (b.1 - 256)) = b.1 - 256 by omega] using hsym
-    · rw [if_pos (by omega), if_neg (by omega), if_pos (by omega)]
+    · rw [ite_eq_left (by omega), ite_eq_right (by omega), ite_eq_left (by omega)]
       have hsub1 : 511 - b.1 - 256 = 255 - b.1 := by omega
       have hsub2 : 511 - a.1 = 255 - (a.1 - 256) := by omega
       rw [hsub1, hsub2]
       have hsym := cmatSpec_symm_rev (m := 8) (i := 255 - (a.1 - 256)) (j := b.1)
         (by omega) (by omega)
       simpa [show 255 - (255 - (a.1 - 256)) = a.1 - 256 by omega] using hsym
-    · rw [if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega)]
+    · rw [ite_eq_right (by omega), ite_eq_right (by omega),
+        ite_eq_right (by omega), ite_eq_right (by omega)]
   unfold targetMat1
-  change (Q_DEN_M8 : ℤ) + (D_SQ : ℤ) * _ - 2 * (D_SCALE : ℤ) * ltQInt 8 qIntM8 ⟨511 - a.1, _⟩ ⟨511 - b.1, _⟩ = _
+  dsimp only [H1_DIM]
+  change (Q_DEN_M8 : ℤ) + (D_SQ : ℤ) *
+      ((if 511 - a.1 < 256 ∧ 256 ≤ 511 - b.1 then cmatSpec 8 (511 - a.1) (511 - b.1 - 256)
+        else if 256 ≤ 511 - a.1 ∧ 511 - b.1 < 256 then cmatSpec 8 (511 - b.1) (511 - a.1 - 256)
+        else 0 : ℕ) : ℤ) -
+      2 * (D_SCALE : ℤ) * ltQInt 8 qIntM8 ⟨511 - a.1, by omega⟩ ⟨511 - b.1, by omega⟩ = _
   rw [hltQ, hcExt]
 
 /-- **Kernel-verified root copositivity inequality (`S₀`, `256 × 256`)**:
@@ -234,7 +244,12 @@ theorem lowerCertM8_root_quadForm (z : Fin (2 ^ 8) → ℝ) (hz : ∀ u, 0 ≤ z
     · exact (s0_pair_le hij).1
     · rw [dot_symm lowerCertL0p i j, dot_symm lowerCertL0m i j]
       have h := (s0_pair_le hji).1
-      simpa [targetMat0, qIntM8_symm] using h
+      have hi128 : i.1 < 128 := i.2
+      have hj128 : j.1 < 128 := j.2
+      unfold targetMat0 at h ⊢
+      have hq : qIntM8 ⟨j.1, by omega⟩ ⟨i.1, by omega⟩ = qIntM8 ⟨i.1, by omega⟩ ⟨j.1, by omega⟩ :=
+        qIntM8_symm _ _
+      exact hq ▸ h
   have hB : ∀ i j : Fin H0_DIM,
       (∑ k : Fin H0_DIM, lowerCertL0p i k * lowerCertL0p j k) -
         (∑ k : Fin H0_DIM, lowerCertL0m i k * lowerCertL0m j k) ≤
@@ -244,13 +259,17 @@ theorem lowerCertM8_root_quadForm (z : Fin (2 ^ 8) → ℝ) (hz : ∀ u, 0 ≤ z
     · exact (s0_pair_le hij).2
     · rw [dot_symm lowerCertL0p i j, dot_symm lowerCertL0m i j]
       have h := (s0_pair_le hji).2
+      have hi128 : i.1 < 128 := i.2
+      have hj128 : j.1 < 128 := j.2
       have hq : qIntM8 ⟨j.1, by omega⟩ ⟨255 - i.1, by omega⟩ =
           qIntM8 ⟨i.1, by omega⟩ ⟨255 - j.1, by omega⟩ := by
         rw [qIntM8_symm]
         have hc := qIntM8_centrosym ⟨255 - i.1, by omega⟩ ⟨j.1, by omega⟩
-        have hi' : (⟨255 - (255 - i.1), by omega⟩ : Fin 256) = ⟨i.1, by omega⟩ := by ext; omega
+        have hi' : (⟨255 - (255 - i.1), by omega⟩ : Fin 256) = ⟨i.1, by omega⟩ := by
+          apply Fin.ext; dsimp only; omega
         rw [hi'] at hc; exact hc.symm
-      simpa [targetMat0, H0_DIM, hq] using h
+      unfold targetMat0 at h ⊢
+      exact hq ▸ h
   have hnn := centrosym_quadForm_nonneg targetMat0 targetMat0_centrosym
     lowerCertL0p lowerCertL0m hA hB z hz
   have hexp :
@@ -279,28 +298,30 @@ theorem lowerCertM8_step_quadForm (z : Fin (2 ^ 9) → ℝ) (hz : ∀ a, 0 ≤ z
   have hTA : ∀ i j : Fin H1_DIM,
       targetMat1 ⟨i.1, by omega⟩ ⟨j.1, by omega⟩ =
         (Q_DEN_M8 : ℤ) - 2 * (D_SCALE : ℤ) *
-          (qIntM8 ⟨i.1 / 2, by omega⟩ ⟨j.1 / 2, by omega⟩ - qIntM8 i j) := by
+          (qIntM8 ⟨i.1 / 2, by have := i.2; dsimp [H1_DIM] at *; omega⟩
+            ⟨j.1 / 2, by have := j.2; dsimp [H1_DIM] at *; omega⟩ - qIntM8 i j) := by
     intro i j
-    unfold targetMat1 ltQInt
     have hi : i.1 < 256 := i.2
     have hj : j.1 < 256 := j.2
-    simp only [hi, hj, not_le.mpr hi, not_le.mpr hj, and_false, false_and, ite_false,
-      and_true, dif_pos, Nat.cast_zero, mul_zero, add_zero]
+    unfold targetMat1 ltQInt
+    dsimp only []
+    split_ifs <;> try omega
+    simp only [Nat.cast_zero, mul_zero, add_zero]
+    rfl
   have hTB : ∀ i j : Fin H1_DIM,
       targetMat1 ⟨i.1, by omega⟩ ⟨2 * H1_DIM - 1 - j.1, by omega⟩ =
         (Q_DEN_M8 : ℤ) + (D_SQ : ℤ) * (cmatSpec 8 i.1 (255 - j.1) : ℤ) -
-          2 * (D_SCALE : ℤ) * qIntM8 ⟨i.1 / 2, by omega⟩ ⟨(511 - j.1) / 2, by omega⟩ := by
+          2 * (D_SCALE : ℤ) * qIntM8 ⟨i.1 / 2, by have := i.2; dsimp [H1_DIM] at *; omega⟩
+            ⟨(511 - j.1) / 2, by omega⟩ := by
     intro i j
-    unfold targetMat1 ltQInt
     have hi : i.1 < 256 := i.2
     have hj : j.1 < 256 := j.2
-    have hge : 256 ≤ 2 * H1_DIM - 1 - j.1 := by dsimp [H1_DIM]; omega
-    have hnot : ¬ (2 * H1_DIM - 1 - j.1 < 256) := by omega
-    have hsub : 2 * H1_DIM - 1 - j.1 - 256 = 255 - j.1 := by dsimp [H1_DIM]; omega
     have h511 : 2 * H1_DIM - 1 - j.1 = 511 - j.1 := rfl
-    simp only [hi, hge, hnot, hsub, h511, and_true, and_false, ite_true, ite_false,
-      dif_neg (show ¬ (i.1 < 256 ∧ 511 - j.1 < 256) by omega),
-      dif_neg (show ¬ (256 ≤ i.1 ∧ 256 ≤ 511 - j.1) by omega)]
+    unfold targetMat1 ltQInt
+    dsimp only []
+    split_ifs <;> try omega
+    rw [show 2 * H1_DIM - 1 - j.1 - 256 = 255 - j.1 by rw [h511]; omega]
+    rfl
   have hA : ∀ i j : Fin H1_DIM,
       (∑ k : Fin H1_DIM, lowerCertL1p i k * lowerCertL1p j k) +
         (∑ k : Fin H1_DIM, lowerCertL1m i k * lowerCertL1m j k) ≤
@@ -323,6 +344,8 @@ theorem lowerCertM8_step_quadForm (z : Fin (2 ^ 9) → ℝ) (hz : ∀ a, 0 ≤ z
     · exact (s1_pair_le hij).2
     · rw [dot_symm lowerCertL1p i j, dot_symm lowerCertL1m i j]
       have h := (s1_pair_le hji).2
+      have hi256 : i.1 < 256 := i.2
+      have hj256 : j.1 < 256 := j.2
       have hc : cmatSpec 8 j.1 (255 - i.1) = cmatSpec 8 i.1 (255 - j.1) :=
         cmatSpec_symm_rev (m := 8) j.2 i.2
       have hq : qIntM8 ⟨j.1 / 2, by omega⟩ ⟨(511 - i.1) / 2, by omega⟩ =
@@ -330,9 +353,9 @@ theorem lowerCertM8_step_quadForm (z : Fin (2 ^ 9) → ℝ) (hz : ∀ a, 0 ≤ z
         rw [qIntM8_symm]
         have hcs := qIntM8_centrosym ⟨(511 - i.1) / 2, by omega⟩ ⟨j.1 / 2, by omega⟩
         have hi' : (⟨255 - (511 - i.1) / 2, by omega⟩ : Fin 256) = ⟨i.1 / 2, by omega⟩ := by
-          ext; have := i.2; dsimp [H1_DIM] at *; omega
+          apply Fin.ext; dsimp only; omega
         have hj' : (⟨255 - j.1 / 2, by omega⟩ : Fin 256) = ⟨(511 - j.1) / 2, by omega⟩ := by
-          ext; have := j.2; dsimp [H1_DIM] at *; omega
+          apply Fin.ext; dsimp only; omega
         rw [hi', hj'] at hcs; exact hcs.symm
       rw [hc, hq] at h
       exact h
@@ -345,18 +368,21 @@ theorem lowerCertM8_step_quadForm (z : Fin (2 ^ 9) → ℝ) (hz : ∀ a, 0 ≤ z
         (Q_DEN_M8 : ℝ) * f1Real 8 a b - 2 * (D_SCALE : ℝ) * (ltQInt 8 qIntM8 a b : ℝ) := by
     intro a b
     unfold targetMat1 f1Real
+    dsimp only []
+    have h256 : (2 ^ 8 : ℕ) = 256 := rfl
+    rw [h256]
     by_cases h1 : a.1 < 256 ∧ 256 ≤ b.1
-    · simp only [h1, ite_true, Int.cast_sub, Int.cast_add, Int.cast_mul, Int.cast_natCast,
-        Int.cast_ofNat]
+    · rw [ite_eq_left h1, ite_eq_left h1]
+      push_cast
       have hc0 : (0 : ℝ) ≤ (cmatSpec 8 a.1 (b.1 - 256) : ℝ) := Nat.cast_nonneg _
       nlinarith
     · by_cases h2 : 256 ≤ a.1 ∧ b.1 < 256
-      · simp only [h1, h2, ite_false, ite_true, Int.cast_sub, Int.cast_add, Int.cast_mul,
-          Int.cast_natCast, Int.cast_ofNat]
+      · rw [ite_eq_right h1, ite_eq_right h1, ite_eq_left h2, ite_eq_left h2]
+        push_cast
         have hc0 : (0 : ℝ) ≤ (cmatSpec 8 b.1 (a.1 - 256) : ℝ) := Nat.cast_nonneg _
         nlinarith
-      · simp only [h1, h2, ite_false, Nat.cast_zero, mul_zero, add_zero, mul_one,
-          Int.cast_sub, Int.cast_mul, Int.cast_natCast, Int.cast_ofNat]
+      · rw [ite_eq_right h1, ite_eq_right h1, ite_eq_right h2, ite_eq_right h2]
+        push_cast
         linarith
   have hsum_le :
       (∑ a : Fin (2 * H1_DIM), ∑ b : Fin (2 * H1_DIM), (targetMat1 a b : ℝ) * z a * z b) ≤

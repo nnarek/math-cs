@@ -21,6 +21,8 @@ R^s ≤ 17008469277751418912276166 / 3999401532588357324254660 ≈ 4.25275360304
 -/
 
 set_option autoImplicit false
+set_option maxRecDepth 100000
+set_option maxHeartbeats 0
 
 @[expose] public section
 

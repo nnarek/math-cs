@@ -66,7 +66,7 @@ lemma continuous_pathToPure : Continuous pathToPure := by
   refine (continuousAt_const (y := pathPosNN p₀ t)).congr ?_
   filter_upwards [hmem] with p hg
   change pathPosNN p₀ t = pathPosNN p t
-  unfold pathPosNN
+  dsimp only [pathPosNN]
   rw [disp_congr (fun j hj => (hg j (Nat.lt_succ_of_lt hj)).symm),
     (hg k (Nat.lt_succ_self k)).symm]
 
@@ -420,16 +420,17 @@ theorem dirMeetingTime_gridProject_le (s₁ s₂ : PureStrategy) :
 probability measures on `Path := ℕ → Bool` (Han–Du–Vera–Zuluaga 2008, Theorem 1). -/
 theorem directedRendezvousValue_eq_gridInf :
     directedRendezvousValue =
-      ⨅ (μ : Measure Path) (_ : IsProbabilityMeasure μ),
+      ⨅ (μ : Measure Path) (hμ : IsProbabilityMeasure μ),
         dirExpectedTime ⟨μ.map pathToPure,
-          Measure.isProbabilityMeasure_map measurable_pathToPure.aemeasurable⟩ := by
+          (Measure.isProbabilityMeasure_map_iff measurable_pathToPure.aemeasurable).2 hμ⟩ := by
   refine le_antisymm ?_ ?_
   · refine le_iInf fun μ => le_iInf fun hμ => ?_
     exact iInf_le (fun x : MixedStrategy => dirExpectedTime x)
-      ⟨μ.map pathToPure, Measure.isProbabilityMeasure_map measurable_pathToPure.aemeasurable⟩
+      ⟨μ.map pathToPure,
+        (Measure.isProbabilityMeasure_map_iff measurable_pathToPure.aemeasurable).2 hμ⟩
   · refine le_iInf fun x => ?_
     let μ : Measure Path := x.measure.map gridProject
-    have hμ : IsProbabilityMeasure μ := Measure.isProbabilityMeasure_map measurable_gridProject.aemeasurable
+    have hμ : IsProbabilityMeasure μ := inferInstance
     refine le_trans (iInf₂_le μ hμ) ?_
     unfold dirExpectedTime
     let f : PureStrategy → PureStrategy := pathToPure ∘ gridProject
@@ -439,8 +440,7 @@ theorem directedRendezvousValue_eq_gridInf :
     change ∫⁻ p, dirMeetingTime p.1 p.2 ∂((μ.map pathToPure).prod (μ.map pathToPure)) ≤
       ∫⁻ p, dirMeetingTime p.1 p.2 ∂(x.measure.prod x.measure)
     rw [hmap_eq]
-    haveI : IsProbabilityMeasure (x.measure.map f) :=
-      Measure.isProbabilityMeasure_map hf.aemeasurable
+    haveI : IsProbabilityMeasure (x.measure.map f) := inferInstance
     rw [lintegral_prod _ measurable_dirMeetingTime.aemeasurable]
     rw [lintegral_prod _ measurable_dirMeetingTime.aemeasurable]
     have hinner : ∀ s₁ : PureStrategy,
