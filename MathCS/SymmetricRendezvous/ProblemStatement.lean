@@ -1,12 +1,25 @@
 module
 
-public import Mathlib.Data.Int.Basic
-public import Mathlib.Data.Real.Basic
+public import Mathlib.Analysis.SpecificLimits.Basic
 public import Mathlib.Data.ENNReal.Basic
 public import Mathlib.Data.ENNReal.Operations
-public import Mathlib.Data.Fintype.Basic
-public import Mathlib.Data.Finset.Basic
-public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+public import Mathlib.Data.NNReal.Basic
+public import Mathlib.Data.Real.Basic
+public import Mathlib.MeasureTheory.Constructions.BorelSpace.Basic
+public import Mathlib.MeasureTheory.Constructions.BorelSpace.Order
+public import Mathlib.MeasureTheory.Constructions.BorelSpace.Real
+public import Mathlib.MeasureTheory.Constructions.Pi
+public import Mathlib.MeasureTheory.Integral.Lebesgue.Add
+public import Mathlib.MeasureTheory.Integral.Lebesgue.Basic
+public import Mathlib.MeasureTheory.Integral.Lebesgue.Countable
+public import Mathlib.MeasureTheory.Integral.Lebesgue.Map
+public import Mathlib.MeasureTheory.Measure.Prod
+public import Mathlib.MeasureTheory.Measure.WithDensity
+public import Mathlib.Topology.Instances.NNReal.Lemmas
+public import Mathlib.Topology.MetricSpace.Lipschitz
+public import Mathlib.Topology.MetricSpace.ProperSpace.Real
+public import Mathlib.Topology.Order.IntermediateValue
+public import Mathlib.Topology.Sequences
 public import Mathlib.Tactic
 
 @[expose] public section
@@ -14,178 +27,895 @@ public import Mathlib.Tactic
 /-!
 # Alpern's Symmetric Rendezvous Problem on the Line
 
-Formalization of Steve Alpern's (1995) symmetric rendezvous-search problem on `ℤ`
-(equivalently `ℝ` by the Han–Du–Vera–Zuluaga 2008 grid-strategy dominance theorem),
-structured in the Palomar Registry style (`PALOMAR-2026-12-05-000052`).
+Faithful formalization of Steve Alpern's (1995) symmetric rendezvous-search problem
+on the real line `ℝ` (initial distance `2`), matching the exact problem specification
+of Palomar Registry entry `PALOMAR-2026-12-05-000052`, together with the discrete
+unit-speed integer-walk model (`Path := ℕ → Bool`) and its piecewise-linear embedding
+into `PureStrategy`.
 
 ## Problem Setup
-Two indistinguishable agents start at `-1` and `+1` on `ℤ` (initial separation `2`).
-Neither agent knows:
-1. which starting cell (`-1` or `+1`) it occupies, or
-2. which direction is positive (`+1`) vs. negative (`-1`).
+Two indistinguishable agents start on `ℝ` at initial distance `2` (positions `0` and `2`).
+Each agent chooses a `1`-Lipschitz path `pos : ℝ≥0 → ℝ` starting at `0` in its private
+forward direction, drawn independently from the same Borel probability measure
+(`MixedStrategy`).
 
-Both agents execute the same (possibly randomized) strategy `σ`, moving `±1` per
-unit time step. Meeting occurs at the first time `t : ℕ` when both occupy the same
-integer cell (since separation starts at `2` and changes by `0` or `±2` per step,
-agents cannot pass each other without coinciding at an integer step).
+- **Undirected symmetric value `R^s` (`symmetricRendezvousValue` / `R_sym`)**:
+  infimum over all `MixedStrategy` of the expected first meeting time averaged over
+  all **four** equally likely initial orientation pairs `(δ₁, δ₂) ∈ {+1, -1}²`:
+  `(+1, +1)`, `(-1, -1)`, `(+1, -1)`, and `(-1, +1)`.
+- **Directed-line symmetric value `R_U` (`directedRendezvousValue` / `R_dir`)**:
+  infimum over all `MixedStrategy` of the expected first meeting time when both agents
+  share a common direction `(δ₁, δ₂) = (+1, +1)` with unknown left/right placement.
 
-## Main Definitions
-- `Dir`: an agent's private orientation (`pos` or `neg`).
-- `Path`: a deterministic infinite walk `ℕ → Bool` (`true` = `+1`, `false` = `-1`).
-- `meetTime`: first meeting time in `ℕ∞` given two paths and a relative orientation.
-- `Strategy`: a finitely supported probability distribution over `Path`.
-- `minimaxTime`: worst-case expected meeting time over adversary configurations.
-- `R_sym`: the undirected symmetric rendezvous value `inf_σ minimaxTime σ`.
-- `R_dir`: the directed-line symmetric rendezvous value (known common direction,
-  unknown starting cell), satisfying `R_dir ≤ R_sym`.
+## Bug Fixes Relative to Earlier Draft
+1. Replaces finitely supported `List Path` strategies (every one of which has an atom,
+   forcing diagonal `Dir.same` meeting time `⊤` and hence making `R_dir = R_sym = ⊤`)
+   with general Borel probability measures `MixedStrategy` on `PureStrategy`
+   (and product-measurable probability measures `DiscreteStrategy` on `Path = ℕ → Bool`).
+2. Averages all **four** orientations `(±1, ±1)` in both the continuous-time model and
+   the discrete `Orient` model (fixing the omitted `(-1, +1)` facing-away orientation).
+3. Upgrades the primary statement from discrete `ℕ → Bool` walks to continuous-time
+   `1`-Lipschitz paths `PureStrategy`, matching `PALOMAR-2026-12-05-000052`.
+4. Proves unconditionally `R_dir ≤ R_sym` via fair coin-flip symmetrization
+   `MixedStrategy.symmetrize`, deterministic impossibility `orientedMeetingTime 1 1 s s = ⊤`,
+   and the exact discrete-to-continuous embedding `orientedMeetingTime_pathToPure`.
 -/
 
 set_option autoImplicit false
 
 namespace MathCS.SymmetricRendezvous
 
-/-- Relative orientation between the two agents' private coordinate frames. -/
-inductive Dir : Type
-  | same : Dir
-  | opp  : Dir
+open scoped ENNReal NNReal Topology
+open MeasureTheory
+
+/-!
+## Continuous-Time Specification (Matches `PALOMAR-2026-12-05-000052`)
+-/
+
+/-- A pure strategy on the line: a `1`-Lipschitz path `pos : ℝ≥0 → ℝ` starting at `0`,
+representing displacement in the player's local forward direction. -/
+structure PureStrategy where
+  pos : NNReal → ℝ
+  pos_zero : pos 0 = 0
+  lipschitz : LipschitzWith 1 pos
+
+namespace PureStrategy
+
+/-- Pointwise convergence topology on `PureStrategy` (coincides with uniform convergence on
+compact subsets on this `1`-Lipschitz family). -/
+instance instTopologicalSpace : TopologicalSpace PureStrategy :=
+  TopologicalSpace.induced PureStrategy.pos inferInstance
+
+/-- Borel `σ`-algebra on `PureStrategy` generated by the pointwise convergence topology. -/
+instance instMeasurableSpace : MeasurableSpace PureStrategy :=
+  borel PureStrategy
+
+/-- By definition, `PureStrategy` carries its Borel `σ`-algebra. -/
+instance instBorelSpace : BorelSpace PureStrategy :=
+  ⟨rfl⟩
+
+/-- Evaluation at any time `t : ℝ≥0` is continuous on `PureStrategy`. -/
+lemma continuous_eval (t : NNReal) : Continuous (fun s : PureStrategy => s.pos t) :=
+  (continuous_apply t).comp continuous_induced_dom
+
+/-- Evaluation at any time `t : ℝ≥0` is Borel measurable on `PureStrategy`. -/
+lemma measurable_eval (t : NNReal) : Measurable (fun s : PureStrategy => s.pos t) :=
+  (continuous_eval t).measurable
+
+/-- Elementary real-valued `1`-Lipschitz inequality for a pure strategy. -/
+lemma abs_sub_le (s : PureStrategy) (t u : NNReal) :
+    |s.pos t - s.pos u| ≤ |(t : ℝ) - (u : ℝ)| := by
+  have h := s.lipschitz.dist_le_mul t u
+  simpa only [NNReal.coe_one, one_mul, Real.dist_eq, Subtype.dist_eq] using h
+
+/-- Spatial reflection (`s ↦ -s`) of a pure strategy. -/
+def flip (s : PureStrategy) : PureStrategy where
+  pos t := -s.pos t
+  pos_zero := by simp [s.pos_zero]
+  lipschitz := LipschitzWith.mk_one fun t u => by
+    have h := s.abs_sub_le t u
+    rw [Real.dist_eq, Subtype.dist_eq, Real.dist_eq]
+    have hneg : -s.pos t - -s.pos u = -(s.pos t - s.pos u) := by ring
+    rw [hneg, abs_neg]
+    exact h
+
+@[simp] lemma flip_pos (s : PureStrategy) (t : NNReal) : s.flip.pos t = -s.pos t := rfl
+
+@[simp] lemma flip_flip (s : PureStrategy) : s.flip.flip = s := by
+  cases s; simp [flip]
+
+lemma continuous_flip : Continuous flip :=
+  continuous_induced_rng.mpr <| continuous_pi fun t => (continuous_eval t).neg
+
+lemma measurable_flip : Measurable flip :=
+  continuous_flip.measurable
+
+end PureStrategy
+
+/-- A mixed strategy is a Borel probability measure on `PureStrategy`. -/
+structure MixedStrategy where
+  measure : Measure PureStrategy
+  isProb : IsProbabilityMeasure measure
+
+attribute [instance] MixedStrategy.isProb
+
+/-- The oriented meeting time `t^{δ₁, δ₂}(s₁, s₂) = inf { t ≥ 0 | δ₁ s₁(t) = 2 + δ₂ s₂(t) }`
+in `ℝ≥0∞` (`⊤` if the players never meet). -/
+noncomputable def orientedMeetingTime (δ₁ δ₂ : ℝ) (s₁ s₂ : PureStrategy) : ℝ≥0∞ :=
+  sInf { t : ℝ≥0∞ | ∃ r : NNReal, t = (r : ℝ≥0∞) ∧ δ₁ * s₁.pos r = 2 + δ₂ * s₂.pos r }
+
+/-- Symmetric expected meeting time for two pure strategies over the 4 equally likely initial
+orientations `(δ₁, δ₂) ∈ {+1, -1}²`. -/
+noncomputable def symmMeetingTime (s₁ s₂ : PureStrategy) : ℝ≥0∞ :=
+  (orientedMeetingTime 1 1 s₁ s₂ + orientedMeetingTime (-1) (-1) s₁ s₂ +
+   orientedMeetingTime 1 (-1) s₁ s₂ + orientedMeetingTime (-1) 1 s₁ s₂) / 4
+
+/-- Directed-line expected meeting time for two pure strategies (common sense of direction,
+two equally likely left/right placements). -/
+noncomputable def dirMeetingTime (s₁ s₂ : PureStrategy) : ℝ≥0∞ :=
+  (orientedMeetingTime 1 1 s₁ s₂ + orientedMeetingTime 1 1 s₂ s₁) / 2
+
+/-- Expected meeting time of a symmetric mixed strategy on the undirected line. -/
+noncomputable def symmExpectedTime (x : MixedStrategy) : ℝ≥0∞ :=
+  ∫⁻ p, symmMeetingTime p.1 p.2 ∂(x.measure.prod x.measure)
+
+/-- Expected meeting time of a symmetric mixed strategy on the directed line. -/
+noncomputable def dirExpectedTime (x : MixedStrategy) : ℝ≥0∞ :=
+  ∫⁻ p, dirMeetingTime p.1 p.2 ∂(x.measure.prod x.measure)
+
+/-- Alpern's symmetric rendezvous value `R^s` on the undirected line (initial distance `2`). -/
+noncomputable def symmetricRendezvousValue : ℝ≥0∞ :=
+  ⨅ x : MixedStrategy, symmExpectedTime x
+
+/-- Symmetric rendezvous value `R_U` on the directed line (common direction, initial distance `2`). -/
+noncomputable def directedRendezvousValue : ℝ≥0∞ :=
+  ⨅ x : MixedStrategy, dirExpectedTime x
+
+/-- Short alias `R_sym` for `symmetricRendezvousValue`. -/
+noncomputable abbrev R_sym : ℝ≥0∞ := symmetricRendezvousValue
+
+/-- Short alias `R_dir` for `directedRendezvousValue`. -/
+noncomputable abbrev R_dir : ℝ≥0∞ := directedRendezvousValue
+
+/-!
+### Symmetry & Measurability of Meeting Times
+-/
+
+lemma orientedMeetingTime_swap_same (s₁ s₂ : PureStrategy) :
+    orientedMeetingTime 1 1 s₂ s₁ = orientedMeetingTime (-1) (-1) s₁ s₂ := by
+  unfold orientedMeetingTime
+  congr 1; ext t; constructor
+  · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
+  · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
+
+lemma orientedMeetingTime_flip_left (δ₁ δ₂ : ℝ) (s₁ s₂ : PureStrategy) :
+    orientedMeetingTime δ₁ δ₂ s₁.flip s₂ = orientedMeetingTime (-δ₁) δ₂ s₁ s₂ := by
+  unfold orientedMeetingTime
+  congr 1; ext t; simp only [PureStrategy.flip_pos, Set.mem_setOf_eq]
+  constructor
+  · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
+  · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
+
+lemma orientedMeetingTime_flip_right (δ₁ δ₂ : ℝ) (s₁ s₂ : PureStrategy) :
+    orientedMeetingTime δ₁ δ₂ s₁ s₂.flip = orientedMeetingTime δ₁ (-δ₂) s₁ s₂ := by
+  unfold orientedMeetingTime
+  congr 1; ext t; simp only [PureStrategy.flip_pos, Set.mem_setOf_eq]
+  constructor
+  · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
+  · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
+
+/-- Deterministic impossibility in continuous time: two identical paths with the same
+orientation remain at separation `2` forever (`orientedMeetingTime 1 1 s s = ⊤`). -/
+theorem orientedMeetingTime_same_self (s : PureStrategy) :
+    orientedMeetingTime 1 1 s s = ⊤ := by
+  unfold orientedMeetingTime
+  have hEmpty :
+      { t : ℝ≥0∞ | ∃ r : NNReal, t = (r : ℝ≥0∞) ∧ 1 * s.pos r = 2 + 1 * s.pos r } = ∅ := by
+    ext t; simp only [Set.mem_setOf_eq, Set.mem_empty_iff_false, iff_false]
+    rintro ⟨r, _, h⟩; linarith
+  rw [hEmpty, sInf_empty]
+
+private def gridPt (r : NNReal) (k : ℕ) (j : Fin (k + 2)) : NNReal :=
+  ⟨((r : ℝ) * (j.val : ℝ)) / ((k : ℝ) + 1), by positivity⟩
+
+private lemma gridPt_le (r : NNReal) (k : ℕ) (j : Fin (k + 2)) : gridPt r k j ≤ r := by
+  change ((r : ℝ) * (j.val : ℝ)) / ((k : ℝ) + 1) ≤ (r : ℝ)
+  have hk : (0 : ℝ) < (k : ℝ) + 1 := by positivity
+  rw [div_le_iff₀ hk]
+  have hj : (j.val : ℝ) ≤ (k : ℝ) + 1 := by
+    have hnat : j.val ≤ k + 1 := Nat.lt_succ_iff.mp j.isLt
+    have hcast : (j.val : ℝ) ≤ ((k + 1 : ℕ) : ℝ) := Nat.cast_le.mpr hnat
+    push_cast at hcast
+    exact hcast
+  exact mul_le_mul_of_nonneg_left hj r.coe_nonneg
+
+private lemma exists_gridPt_dist_le (r t : NNReal) (ht : t ≤ r) (k : ℕ) :
+    ∃ j : Fin (k + 2), |(t : ℝ) - (gridPt r k j : ℝ)| ≤ (r : ℝ) / ((k : ℝ) + 1) := by
+  have hk : (0 : ℝ) < (k : ℝ) + 1 := by positivity
+  by_cases hr0 : (r : ℝ) = 0
+  · refine ⟨⟨0, Nat.zero_lt_succ _⟩, ?_⟩
+    have ht0 : (t : ℝ) = 0 := le_antisymm (by have : (t : ℝ) ≤ (r : ℝ) := ht; linarith) t.coe_nonneg
+    simp [gridPt, hr0, ht0]
+  · have hrpos : (0 : ℝ) < (r : ℝ) := lt_of_le_of_ne r.coe_nonneg (Ne.symm hr0)
+    let u : ℝ := ((t : ℝ) * ((k : ℝ) + 1)) / (r : ℝ)
+    have hu0 : 0 ≤ u := by positivity
+    have htr : (t : ℝ) ≤ (r : ℝ) := ht
+    have hu_le : u ≤ (k : ℝ) + 1 := by
+      dsimp [u]
+      rw [div_le_iff₀ hrpos]
+      nlinarith
+    let jnat : ℕ := Nat.floor u
+    have hj_le_u : (jnat : ℝ) ≤ u := Nat.floor_le hu0
+    have hu_lt : u < (jnat : ℝ) + 1 := Nat.lt_floor_add_one u
+    have hj_le_nat : jnat ≤ k + 1 := by
+      have hcast : (jnat : ℝ) ≤ ((k + 1 : ℕ) : ℝ) := by push_cast; linarith
+      exact Nat.cast_le.mp hcast
+    refine ⟨⟨jnat, Nat.lt_succ_of_le hj_le_nat⟩, ?_⟩
+    have htu : (t : ℝ) = (r : ℝ) * u / ((k : ℝ) + 1) := by
+      dsimp [u]; field_simp
+    have hdiff : (t : ℝ) - (gridPt r k ⟨jnat, Nat.lt_succ_of_le hj_le_nat⟩ : ℝ) =
+        (r : ℝ) * (u - (jnat : ℝ)) / ((k : ℝ) + 1) := by
+      change (t : ℝ) - ((r : ℝ) * (jnat : ℝ)) / ((k : ℝ) + 1) = _
+      rw [htu]; ring
+    rw [hdiff, abs_of_nonneg (by
+      exact div_nonneg (mul_nonneg hrpos.le (by linarith)) hk.le)]
+    exact div_le_div_of_nonneg_right (by nlinarith) hk.le
+
+private lemma orientedMeetingTime_le_coe_iff {δ₁ δ₂ : ℝ} (hδ₁ : |δ₁| ≤ 1) (hδ₂ : |δ₂| ≤ 1)
+    (s₁ s₂ : PureStrategy) (r : NNReal) :
+    orientedMeetingTime δ₁ δ₂ s₁ s₂ ≤ (r : ℝ≥0∞) ↔
+      ∀ k : ℕ, ∃ j : Fin (k + 2),
+        -(2 * ((r : ℝ) + 1) / ((k : ℝ) + 1)) ≤
+          δ₁ * s₁.pos (gridPt r k j) - (2 + δ₂ * s₂.pos (gridPt r k j)) := by
+  constructor
+  · intro hle k
+    have hk : (0 : ℝ) < (k : ℝ) + 1 := by positivity
+    let ε : NNReal := ⟨1 / ((k : ℝ) + 1), by positivity⟩
+    have hε_pos : (0 : NNReal) < ε := by
+      change (0 : ℝ) < 1 / ((k : ℝ) + 1); positivity
+    have hlt : orientedMeetingTime δ₁ δ₂ s₁ s₂ < ((r + ε : NNReal) : ℝ≥0∞) :=
+      lt_of_le_of_lt hle (ENNReal.coe_lt_coe.mpr (lt_add_of_pos_right r hε_pos))
+    rcases sInf_lt_iff.mp hlt with ⟨_, ⟨t, rfl, hmeet⟩, htr_lt⟩
+    have ht_lt : (t : ℝ) < (r : ℝ) + 1 / ((k : ℝ) + 1) := by
+      have h1 : t < r + ε := ENNReal.coe_lt_coe.mp htr_lt
+      simpa only [NNReal.coe_add, ε] using NNReal.coe_lt_coe.mpr h1
+    let t' : NNReal := min t r
+    rcases exists_gridPt_dist_le r t' (min_le_right t r) k with ⟨j, hj⟩
+    have htt' : |(t : ℝ) - (t' : ℝ)| ≤ 1 / ((k : ℝ) + 1) := by
+      by_cases htr : t ≤ r
+      · have : t' = t := min_eq_left htr
+        rw [this, sub_self, abs_zero]; positivity
+      · have hrt : r ≤ t := le_of_not_ge htr
+        have : t' = r := min_eq_right hrt
+        have hrtR : (r : ℝ) ≤ (t : ℝ) := hrt
+        rw [this, abs_of_nonneg (sub_nonneg.mpr hrtR)]; linarith
+    have ht_grid : |(t : ℝ) - (gridPt r k j : ℝ)| ≤ ((r : ℝ) + 1) / ((k : ℝ) + 1) := by
+      calc |(t : ℝ) - (gridPt r k j : ℝ)|
+          ≤ |(t : ℝ) - (t' : ℝ)| + |(t' : ℝ) - (gridPt r k j : ℝ)| := abs_sub_le _ _ _
+        _ ≤ 1 / ((k : ℝ) + 1) + (r : ℝ) / ((k : ℝ) + 1) := add_le_add htt' hj
+        _ = ((r : ℝ) + 1) / ((k : ℝ) + 1) := by ring
+    have h1 : |δ₁ * (s₁.pos t - s₁.pos (gridPt r k j))| ≤ |(t : ℝ) - (gridPt r k j : ℝ)| := by
+      rw [abs_mul]
+      calc |δ₁| * |s₁.pos t - s₁.pos (gridPt r k j)|
+          ≤ 1 * |s₁.pos t - s₁.pos (gridPt r k j)| :=
+            mul_le_mul_of_nonneg_right hδ₁ (abs_nonneg _)
+        _ = |s₁.pos t - s₁.pos (gridPt r k j)| := one_mul _
+        _ ≤ |(t : ℝ) - (gridPt r k j : ℝ)| := s₁.abs_sub_le _ _
+    have h2 : |δ₂ * (s₂.pos t - s₂.pos (gridPt r k j))| ≤ |(t : ℝ) - (gridPt r k j : ℝ)| := by
+      rw [abs_mul]
+      calc |δ₂| * |s₂.pos t - s₂.pos (gridPt r k j)|
+          ≤ 1 * |s₂.pos t - s₂.pos (gridPt r k j)| :=
+            mul_le_mul_of_nonneg_right hδ₂ (abs_nonneg _)
+        _ = |s₂.pos t - s₂.pos (gridPt r k j)| := one_mul _
+        _ ≤ |(t : ℝ) - (gridPt r k j : ℝ)| := s₂.abs_sub_le _ _
+    have hgap : |-(δ₁ * s₁.pos (gridPt r k j) - (2 + δ₂ * s₂.pos (gridPt r k j)))| ≤
+        2 * ((r : ℝ) + 1) / ((k : ℝ) + 1) := by
+      have heq : -(δ₁ * s₁.pos (gridPt r k j) - (2 + δ₂ * s₂.pos (gridPt r k j))) =
+          δ₁ * (s₁.pos t - s₁.pos (gridPt r k j)) +
+          -(δ₂ * (s₂.pos t - s₂.pos (gridPt r k j))) := by linarith
+      rw [heq]
+      calc |δ₁ * (s₁.pos t - s₁.pos (gridPt r k j)) +
+              -(δ₂ * (s₂.pos t - s₂.pos (gridPt r k j)))|
+          ≤ |δ₁ * (s₁.pos t - s₁.pos (gridPt r k j))| +
+              |-(δ₂ * (s₂.pos t - s₂.pos (gridPt r k j)))| := abs_add_le _ _
+        _ = |δ₁ * (s₁.pos t - s₁.pos (gridPt r k j))| +
+              |δ₂ * (s₂.pos t - s₂.pos (gridPt r k j))| := by rw [abs_neg]
+        _ ≤ |(t : ℝ) - (gridPt r k j : ℝ)| + |(t : ℝ) - (gridPt r k j : ℝ)| := add_le_add h1 h2
+        _ ≤ 2 * ((r : ℝ) + 1) / ((k : ℝ) + 1) := by linarith
+    refine ⟨j, ?_⟩
+    rw [abs_neg] at hgap
+    linarith [(abs_le.mp hgap).1]
+  · intro hgrid
+    let j : (k : ℕ) → Fin (k + 2) := fun k => Classical.choose (hgrid k)
+    have hj : ∀ k : ℕ, -(2 * ((r : ℝ) + 1) / ((k : ℝ) + 1)) ≤
+        δ₁ * s₁.pos (gridPt r k (j k)) - (2 + δ₂ * s₂.pos (gridPt r k (j k))) :=
+      fun k => Classical.choose_spec (hgrid k)
+    let u : ℕ → ℝ := fun k => (gridPt r k (j k) : ℝ)
+    have hu : ∀ k : ℕ, u k ∈ Set.Icc (0 : ℝ) (r : ℝ) := fun k =>
+      ⟨(gridPt r k (j k)).coe_nonneg, gridPt_le r k (j k)⟩
+    rcases (isCompact_Icc : IsCompact (Set.Icc (0 : ℝ) (r : ℝ))).tendsto_subseq hu with
+      ⟨a, ha, φ, hφ_mono, hφ_tend⟩
+    let f : ℝ → ℝ := fun x => δ₁ * s₁.pos x.toNNReal - (2 + δ₂ * s₂.pos x.toNNReal)
+    have hf_cont : Continuous f :=
+      (continuous_const.mul (s₁.lipschitz.continuous.comp continuous_real_toNNReal)).sub
+        (continuous_const.add
+          (continuous_const.mul (s₂.lipschitz.continuous.comp continuous_real_toNNReal)))
+    have hf_lim : Filter.Tendsto (fun k => f (u (φ k))) Filter.atTop (𝓝 (f a)) :=
+      (hf_cont.tendsto a).comp hφ_tend
+    have hφ_ge : ∀ k : ℕ, k ≤ φ k := by
+      intro k
+      induction k with
+      | zero => exact Nat.zero_le _
+      | succ n ih => exact Nat.succ_le_of_lt (lt_of_le_of_lt ih (hφ_mono (Nat.lt_succ_self n)))
+    have hφ_top : Filter.Tendsto (fun k => φ k + 1) Filter.atTop Filter.atTop :=
+      Filter.tendsto_atTop_atTop.mpr fun N => ⟨N, fun k hk => by have := hφ_ge k; omega⟩
+    have hdiv : Filter.Tendsto (fun k : ℕ => (2 * ((r : ℝ) + 1)) / ((φ k : ℝ) + 1))
+        Filter.atTop (𝓝 0) := by
+      have h0 := (tendsto_const_div_atTop_nhds_zero_nat (2 * ((r : ℝ) + 1))).comp hφ_top
+      simpa only [Function.comp_def, Nat.cast_add, Nat.cast_one] using h0
+    have hlb_lim : Filter.Tendsto (fun k : ℕ => -(2 * ((r : ℝ) + 1) / ((φ k : ℝ) + 1)))
+        Filter.atTop (𝓝 0) := by
+      simpa only [neg_zero] using hdiv.neg
+    have hpt : ∀ k : ℕ, -(2 * ((r : ℝ) + 1) / ((φ k : ℝ) + 1)) ≤ f (u (φ k)) := by
+      intro k
+      have hcoe : (u (φ k)).toNNReal = gridPt r (φ k) (j (φ k)) := by
+        ext; simp [u]
+      dsimp [f]; rw [hcoe]; exact hj (φ k)
+    have hfa : 0 ≤ f a :=
+      le_of_tendsto_of_tendsto hlb_lim hf_lim (Filter.Eventually.of_forall hpt)
+    have hf0 : f 0 = -2 := by simp [f, s₁.pos_zero, s₂.pos_zero]
+    have hmem : (0 : ℝ) ∈ Set.Icc (f 0) (f a) := ⟨by linarith, hfa⟩
+    rcases intermediate_value_Icc ha.1 hf_cont.continuousOn hmem with ⟨x₀, hx₀, hfx₀⟩
+    let t₀ : NNReal := x₀.toNNReal
+    have hmeet : δ₁ * s₁.pos t₀ = 2 + δ₂ * s₂.pos t₀ := by
+      dsimp [f, t₀] at hfx₀ ⊢; linarith
+    have ht₀_le : t₀ ≤ r := by
+      change (x₀.toNNReal : ℝ) ≤ (r : ℝ)
+      rw [Real.coe_toNNReal x₀ hx₀.1]
+      exact hx₀.2.trans ha.2
+    exact le_trans (sInf_le ⟨t₀, rfl, hmeet⟩) (ENNReal.coe_le_coe.mpr ht₀_le)
+
+/-- `orientedMeetingTime δ₁ δ₂` is measurable on `PureStrategy × PureStrategy`
+(with the product `σ`-algebra) whenever `|δ₁| ≤ 1` and `|δ₂| ≤ 1`. -/
+lemma measurable_orientedMeetingTime {δ₁ δ₂ : ℝ} (hδ₁ : |δ₁| ≤ 1) (hδ₂ : |δ₂| ≤ 1) :
+    Measurable (fun p : PureStrategy × PureStrategy => orientedMeetingTime δ₁ δ₂ p.1 p.2) := by
+  apply measurable_of_Iic
+  intro b
+  induction b using ENNReal.recTopCoe with
+  | top =>
+    have h : (fun p : PureStrategy × PureStrategy => orientedMeetingTime δ₁ δ₂ p.1 p.2) ⁻¹'
+        Set.Iic ⊤ = Set.univ := by ext p; simp
+    rw [h]; exact MeasurableSet.univ
+  | coe r =>
+    have h : (fun p : PureStrategy × PureStrategy => orientedMeetingTime δ₁ δ₂ p.1 p.2) ⁻¹'
+        Set.Iic (r : ℝ≥0∞) =
+        ⋂ k : ℕ, ⋃ j : Fin (k + 2),
+          { p : PureStrategy × PureStrategy |
+            -(2 * ((r : ℝ) + 1) / ((k : ℝ) + 1)) ≤
+              δ₁ * p.1.pos (gridPt r k j) - (2 + δ₂ * p.2.pos (gridPt r k j)) } := by
+      ext p
+      simp only [Set.mem_preimage, Set.mem_Iic, Set.mem_iInter, Set.mem_iUnion, Set.mem_setOf_eq]
+      exact orientedMeetingTime_le_coe_iff hδ₁ hδ₂ p.1 p.2 r
+    rw [h]
+    refine MeasurableSet.iInter fun k => MeasurableSet.iUnion fun j => ?_
+    have hm1 : Measurable (fun p : PureStrategy × PureStrategy => p.1.pos (gridPt r k j)) :=
+      (PureStrategy.measurable_eval _).comp measurable_fst
+    have hm2 : Measurable (fun p : PureStrategy × PureStrategy => p.2.pos (gridPt r k j)) :=
+      (PureStrategy.measurable_eval _).comp measurable_snd
+    exact measurableSet_le measurable_const
+      ((measurable_const.mul hm1).sub (measurable_const.add (measurable_const.mul hm2)))
+
+lemma measurable_dirMeetingTime :
+    Measurable (fun p : PureStrategy × PureStrategy => dirMeetingTime p.1 p.2) := by
+  have heq : (fun p : PureStrategy × PureStrategy => dirMeetingTime p.1 p.2) =
+      fun p => (orientedMeetingTime 1 1 p.1 p.2 + orientedMeetingTime 1 1 p.2 p.1) *
+        (2 : ℝ≥0∞)⁻¹ := by
+    ext p; simp only [dirMeetingTime, div_eq_mul_inv]
+  rw [heq]
+  have h1 := measurable_orientedMeetingTime (δ₁ := 1) (δ₂ := 1) (by norm_num) (by norm_num)
+  have h2 := h1.comp measurable_swap
+  exact (h1.add h2).mul_const (2 : ℝ≥0∞)⁻¹
+
+lemma measurable_symmMeetingTime :
+    Measurable (fun p : PureStrategy × PureStrategy => symmMeetingTime p.1 p.2) := by
+  have heq : (fun p : PureStrategy × PureStrategy => symmMeetingTime p.1 p.2) =
+      fun p => (orientedMeetingTime 1 1 p.1 p.2 + orientedMeetingTime (-1) (-1) p.1 p.2 +
+        orientedMeetingTime 1 (-1) p.1 p.2 + orientedMeetingTime (-1) 1 p.1 p.2) *
+        (4 : ℝ≥0∞)⁻¹ := by
+    ext p; simp only [symmMeetingTime, div_eq_mul_inv]
+  rw [heq]
+  have hpp := measurable_orientedMeetingTime (δ₁ := 1) (δ₂ := 1) (by norm_num) (by norm_num)
+  have hmm := measurable_orientedMeetingTime (δ₁ := -1) (δ₂ := -1) (by norm_num) (by norm_num)
+  have hpm := measurable_orientedMeetingTime (δ₁ := 1) (δ₂ := -1) (by norm_num) (by norm_num)
+  have hmp := measurable_orientedMeetingTime (δ₁ := -1) (δ₂ := 1) (by norm_num) (by norm_num)
+  exact (((hpp.add hmm).add hpm).add hmp).mul_const (4 : ℝ≥0∞)⁻¹
+
+/-- Every deterministic mixed strategy (`Measure.dirac s`) has infinite expected meeting time
+on the directed line. -/
+theorem dirac_dirExpectedTime_top (s : PureStrategy) :
+    dirExpectedTime ⟨Measure.dirac s, inferInstance⟩ = ⊤ := by
+  unfold dirExpectedTime
+  rw [Measure.dirac_prod_dirac, lintegral_dirac' (s, s) measurable_dirMeetingTime]
+  unfold dirMeetingTime
+  rw [orientedMeetingTime_same_self, top_add, ENNReal.top_div_of_ne_top (by norm_num)]
+
+/-!
+### Fair Coin-Flip Symmetrization & `R_dir ≤ R_sym`
+-/
+
+/-- Symmetrize a mixed strategy `x` by flipping its local direction with probability `1/2`. -/
+noncomputable def MixedStrategy.symmetrize (x : MixedStrategy) : MixedStrategy where
+  measure := (2 : ℝ≥0∞)⁻¹ • x.measure + (2 : ℝ≥0∞)⁻¹ • x.measure.map PureStrategy.flip
+  isProb := ⟨by
+    simp only [Measure.add_apply, Measure.smul_apply, smul_eq_mul, measure_univ, mul_one]
+    exact ENNReal.inv_two_add_inv_two⟩
+
+private lemma inv_two_mul_inv_two : (2 : ℝ≥0∞)⁻¹ * (2 : ℝ≥0∞)⁻¹ = (4 : ℝ≥0∞)⁻¹ := by
+  rw [← ENNReal.mul_inv (Or.inl (by norm_num)) (Or.inl (by norm_num))]
+  norm_num
+
+/-- **Symmetrization Identity**: on the directed line, randomly reflecting `x` with a fair coin
+achieves the exact same expected meeting time as `x` on the undirected line. -/
+theorem dirExpectedTime_symmetrize (x : MixedStrategy) :
+    dirExpectedTime x.symmetrize = symmExpectedTime x := by
+  let μ : Measure PureStrategy := x.measure
+  let ν : Measure PureStrategy := μ.map PureStrategy.flip
+  let c : ℝ≥0∞ := (2 : ℝ≥0∞)⁻¹
+  have hc : c ≠ ⊤ := by simp [c]
+  haveI : IsProbabilityMeasure μ := x.isProb
+  haveI : IsFiniteMeasure (c • μ) := Measure.smul_finite μ hc
+  haveI : IsFiniteMeasure (c • ν) := Measure.smul_finite ν hc
+  have hprod : (c • μ + c • ν).prod (c • μ + c • ν) =
+      (c * c) • (μ.prod μ) + (c * c) • (μ.prod ν) +
+      ((c * c) • (ν.prod μ) + (c * c) • (ν.prod ν)) := by
+    rw [Measure.add_prod, Measure.prod_add, Measure.prod_add,
+      Measure.prod_smul_left, Measure.prod_smul_right,
+      Measure.prod_smul_left, Measure.prod_smul_right,
+      Measure.prod_smul_left, Measure.prod_smul_right,
+      Measure.prod_smul_left, Measure.prod_smul_right]
+    simp only [smul_smul]
+  have hf := measurable_dirMeetingTime
+  have hfl := PureStrategy.measurable_flip
+  have hid : Measurable (id : PureStrategy → PureStrategy) := measurable_id
+  have hm_pp := measurable_orientedMeetingTime (δ₁ := 1) (δ₂ := 1) (by norm_num) (by norm_num)
+  have hm_mm := measurable_orientedMeetingTime (δ₁ := -1) (δ₂ := -1) (by norm_num) (by norm_num)
+  have hm_pm := measurable_orientedMeetingTime (δ₁ := 1) (δ₂ := -1) (by norm_num) (by norm_num)
+  have hm_mp := measurable_orientedMeetingTime (δ₁ := -1) (δ₂ := 1) (by norm_num) (by norm_num)
+  let I₁ : ℝ≥0∞ := ∫⁻ p, (orientedMeetingTime 1 1 p.1 p.2 +
+      orientedMeetingTime (-1) (-1) p.1 p.2) ∂(μ.prod μ)
+  let I₂ : ℝ≥0∞ := ∫⁻ p, (orientedMeetingTime 1 (-1) p.1 p.2 +
+      orientedMeetingTime (-1) 1 p.1 p.2) ∂(μ.prod μ)
+  have hT_μμ : ∫⁻ p, dirMeetingTime p.1 p.2 ∂(μ.prod μ) = I₁ * c := by
+    have hpt : (fun p : PureStrategy × PureStrategy => dirMeetingTime p.1 p.2) =
+        fun p => (orientedMeetingTime 1 1 p.1 p.2 +
+          orientedMeetingTime (-1) (-1) p.1 p.2) * c := by
+      ext p; simp [dirMeetingTime, orientedMeetingTime_swap_same, div_eq_mul_inv, c]
+    rw [hpt, lintegral_mul_const c (hm_pp.add hm_mm)]
+  have hT_νν : ∫⁻ p, dirMeetingTime p.1 p.2 ∂(ν.prod ν) = I₁ * c := by
+    have hprod_νν : ν.prod ν = (μ.prod μ).map (Prod.map PureStrategy.flip PureStrategy.flip) :=
+      Measure.map_prod_map μ μ hfl hfl
+    rw [hprod_νν, lintegral_map hf (hfl.prodMap hfl)]
+    dsimp only [Prod.map]
+    have hpt : (fun p : PureStrategy × PureStrategy => dirMeetingTime p.1.flip p.2.flip) =
+        fun p => (orientedMeetingTime 1 1 p.1 p.2 +
+          orientedMeetingTime (-1) (-1) p.1 p.2) * c := by
+      ext p
+      simp only [dirMeetingTime, orientedMeetingTime_flip_left, orientedMeetingTime_flip_right,
+        div_eq_mul_inv, c]
+      have hsw : orientedMeetingTime (-1) (-1) p.2 p.1 = orientedMeetingTime 1 1 p.1 p.2 := by
+        unfold orientedMeetingTime; congr 1; ext t; constructor
+        · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
+        · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
+      rw [hsw, add_comm]
+    rw [hpt, lintegral_mul_const c (hm_pp.add hm_mm)]
+  have hT_μν : ∫⁻ p, dirMeetingTime p.1 p.2 ∂(μ.prod ν) = I₂ * c := by
+    have hprod_μν : μ.prod ν = (μ.prod μ).map (Prod.map id PureStrategy.flip) := by
+      calc μ.prod ν = (μ.map id).prod (μ.map PureStrategy.flip) := by rw [Measure.map_id]
+        _ = (μ.prod μ).map (Prod.map id PureStrategy.flip) :=
+            Measure.map_prod_map μ μ hid hfl
+    rw [hprod_μν, lintegral_map hf (hid.prodMap hfl)]
+    dsimp only [Prod.map, id_eq]
+    have hpt : (fun p : PureStrategy × PureStrategy => dirMeetingTime p.1 p.2.flip) =
+        fun p => (orientedMeetingTime 1 (-1) p.1 p.2 +
+          orientedMeetingTime (-1) 1 p.1 p.2) * c := by
+      ext p
+      simp only [dirMeetingTime, orientedMeetingTime_flip_left, orientedMeetingTime_flip_right,
+        div_eq_mul_inv, c]
+      have hsw : orientedMeetingTime (-1) 1 p.2 p.1 = orientedMeetingTime (-1) 1 p.1 p.2 := by
+        unfold orientedMeetingTime; congr 1; ext t; constructor
+        · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
+        · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
+      rw [hsw]
+    rw [hpt, lintegral_mul_const c (hm_pm.add hm_mp)]
+  have hT_νμ : ∫⁻ p, dirMeetingTime p.1 p.2 ∂(ν.prod μ) = I₂ * c := by
+    have hprod_νμ : ν.prod μ = (μ.prod μ).map (Prod.map PureStrategy.flip id) := by
+      calc ν.prod μ = (μ.map PureStrategy.flip).prod (μ.map id) := by rw [Measure.map_id]
+        _ = (μ.prod μ).map (Prod.map PureStrategy.flip id) :=
+            Measure.map_prod_map μ μ hfl hid
+    rw [hprod_νμ, lintegral_map hf (hfl.prodMap hid)]
+    dsimp only [Prod.map, id_eq]
+    have hpt : (fun p : PureStrategy × PureStrategy => dirMeetingTime p.1.flip p.2) =
+        fun p => (orientedMeetingTime 1 (-1) p.1 p.2 +
+          orientedMeetingTime (-1) 1 p.1 p.2) * c := by
+      ext p
+      simp only [dirMeetingTime, orientedMeetingTime_flip_left, orientedMeetingTime_flip_right,
+        div_eq_mul_inv, c]
+      have hsw : orientedMeetingTime 1 (-1) p.2 p.1 = orientedMeetingTime 1 (-1) p.1 p.2 := by
+        unfold orientedMeetingTime; congr 1; ext t; constructor
+        · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
+        · rintro ⟨r, rfl, h⟩; exact ⟨r, rfl, by linarith⟩
+      rw [hsw, add_comm]
+    rw [hpt, lintegral_mul_const c (hm_pm.add hm_mp)]
+  unfold dirExpectedTime MixedStrategy.symmetrize
+  dsimp only
+  change ∫⁻ p, dirMeetingTime p.1 p.2 ∂((c • μ + c • ν).prod (c • μ + c • ν)) = _
+  rw [hprod]
+  simp only [lintegral_add_measure, lintegral_smul_measure, smul_eq_mul]
+  rw [hT_μμ, hT_μν, hT_νμ, hT_νν]
+  have hcomb : (c * c) * (I₁ * c) + (c * c) * (I₂ * c) +
+      ((c * c) * (I₂ * c) + (c * c) * (I₁ * c)) =
+      (I₁ + I₂) * (c * c) := by
+    calc (c * c) * (I₁ * c) + (c * c) * (I₂ * c) +
+            ((c * c) * (I₂ * c) + (c * c) * (I₁ * c))
+        = (c * c) * (I₁ * (c + c) + I₂ * (c + c)) := by ring
+      _ = (c * c) * (I₁ * 1 + I₂ * 1) := by rw [show c + c = 1 from ENNReal.inv_two_add_inv_two]
+      _ = (I₁ + I₂) * (c * c) := by ring
+  rw [hcomb, show c * c = (4 : ℝ≥0∞)⁻¹ from inv_two_mul_inv_two]
+  unfold symmExpectedTime
+  have hsym : (fun p : PureStrategy × PureStrategy => symmMeetingTime p.1 p.2) =
+      fun p => ((orientedMeetingTime 1 1 p.1 p.2 + orientedMeetingTime (-1) (-1) p.1 p.2) +
+        (orientedMeetingTime 1 (-1) p.1 p.2 + orientedMeetingTime (-1) 1 p.1 p.2)) *
+        (4 : ℝ≥0∞)⁻¹ := by
+    ext p; simp only [symmMeetingTime, div_eq_mul_inv, add_assoc]
+  rw [hsym, lintegral_mul_const _ ((hm_pp.add hm_mm).add (hm_pm.add hm_mp)),
+    lintegral_add_left (hm_pp.add hm_mm)]
+
+/-- Fundamental ordering: knowing the common orientation can only help (`R_U ≤ R^s`). -/
+theorem directedRendezvousValue_le_symmetricRendezvousValue :
+    directedRendezvousValue ≤ symmetricRendezvousValue :=
+  le_iInf fun x => (iInf_le _ x.symmetrize).trans_eq (dirExpectedTime_symmetrize x)
+
+/-- Alias for `directedRendezvousValue_le_symmetricRendezvousValue`. -/
+theorem R_dir_le_R_sym : R_dir ≤ R_sym :=
+  directedRendezvousValue_le_symmetricRendezvousValue
+
+/-- Any mixed strategy `x` certifies an upper bound on `R_sym`. -/
+theorem R_sym_le_of_strategy (x : MixedStrategy) : R_sym ≤ symmExpectedTime x :=
+  iInf_le _ x
+
+/-- Any uniform lower bound across all mixed strategies certifies a lower bound on `R_sym`. -/
+theorem le_R_sym_of_forall (c : ℝ≥0∞) (h : ∀ x : MixedStrategy, c ≤ symmExpectedTime x) :
+    c ≤ R_sym :=
+  le_iInf h
+
+/-- Any uniform lower bound across all mixed strategies certifies a lower bound on `R_dir`. -/
+theorem le_R_dir_of_forall (c : ℝ≥0∞) (h : ∀ x : MixedStrategy, c ≤ dirExpectedTime x) :
+    c ≤ R_dir :=
+  le_iInf h
+
+/-!
+## Discrete Unit-Speed Integer-Walk Model (All 4 Orientations) & Embedding
+-/
+
+/-- All four joint initial orientations `(δ₁, δ₂) ∈ {+1, -1}²` of the two agents'
+private coordinate frames. (Replaces the earlier 2-case `Dir` that omitted `(-1, +1)`.) -/
+inductive Orient : Type
+  | pp : Orient -- `(+1, +1)`: same orientation, both positive
+  | mm : Orient -- `(-1, -1)`: same orientation, both negative
+  | pm : Orient -- `(+1, -1)`: facing toward each other
+  | mp : Orient -- `(-1, +1)`: facing away from each other
   deriving DecidableEq, Repr
 
-instance : Fintype Dir where
-  elems := {Dir.same, Dir.opp}
+instance : Fintype Orient where
+  elems := {Orient.pp, Orient.mm, Orient.pm, Orient.mp}
   complete x := by cases x <;> simp
+
+/-- Sign `δ₁ ∈ {+1, -1}` for Agent 1 (starting at `0`). -/
+def Orient.delta1 : Orient → ℝ
+  | .pp => 1
+  | .mm => -1
+  | .pm => 1
+  | .mp => -1
+
+/-- Sign `δ₂ ∈ {+1, -1}` for Agent 2 (starting at `2`). -/
+def Orient.delta2 : Orient → ℝ
+  | .pp => 1
+  | .mm => -1
+  | .pm => -1
+  | .mp => 1
 
 /-- A single step in an agent's private coordinate frame (`true` = `+1`, `false` = `-1`). -/
 def stepVal (b : Bool) : ℤ := if b then 1 else -1
 
-/-- A deterministic walk in an agent's private frame. -/
+/-- A deterministic discrete unit-speed walk `ℕ → Bool` (`true` = `+1`, `false` = `-1`). -/
 abbrev Path := ℕ → Bool
 
-/-- Cumulative displacement of path `p` after `t` steps. -/
+/-- Cumulative displacement of path `p` after `t` integer steps. -/
 def disp (p : Path) : ℕ → ℤ
   | 0 => 0
   | t + 1 => disp p t + stepVal (p t)
 
-/-- Signed separation between Agent 2 (starting at `+1`) and Agent 1 (starting at `-1`)
-after `t` steps, when Agent 2's private frame has relative orientation `d` to Agent 1's. -/
-def sep (d : Dir) (p₁ p₂ : Path) (t : ℕ) : ℤ :=
-  match d with
-  | Dir.same => 2 + disp p₂ t - disp p₁ t
-  | Dir.opp  => 2 - disp p₂ t - disp p₁ t
+/-- Signed separation `2 + δ₂ disp(p₂, t) - δ₁ disp(p₁, t)` between Agent 2 (starting at `2`)
+and Agent 1 (starting at `0`) after `t` integer steps under orientation `o`. -/
+def sep (o : Orient) (p₁ p₂ : Path) (t : ℕ) : ℤ :=
+  match o with
+  | .pp => 2 + disp p₂ t - disp p₁ t
+  | .mm => 2 - disp p₂ t + disp p₁ t
+  | .pm => 2 - disp p₂ t - disp p₁ t
+  | .mp => 2 + disp p₂ t + disp p₁ t
 
-/-- Parity invariant: the separation between the two agents is always even.
-In particular, they can never cross past each other without meeting at an integer step. -/
-theorem even_sep (d : Dir) (p₁ p₂ : Path) (t : ℕ) : Even (sep d p₁ p₂ t) := by
+/-- Parity invariant: under all four orientations, the separation is always even.
+In particular, discrete unit-speed walkers cannot cross without meeting at an integer time. -/
+theorem even_sep (o : Orient) (p₁ p₂ : Path) (t : ℕ) : Even (sep o p₁ p₂ t) := by
   induction t with
   | zero =>
-    cases d <;> exact ⟨1, by simp [sep, disp]⟩
+    cases o <;> exact ⟨1, by simp [sep, disp]⟩
   | succ n ih =>
     rcases ih with ⟨k, hk⟩
-    cases d with
-    | same =>
-      simp only [sep, disp] at hk ⊢
+    cases o <;> simp only [sep, disp] at hk ⊢ <;>
       cases h₁ : p₁ n <;> cases h₂ : p₂ n <;> simp [stepVal, h₁, h₂]
-      · exact ⟨k, by linarith⟩
-      · exact ⟨k + 1, by linarith⟩
-      · exact ⟨k - 1, by linarith⟩
-      · exact ⟨k, by linarith⟩
-    | opp =>
-      simp only [sep, disp] at hk ⊢
-      cases h₁ : p₁ n <;> cases h₂ : p₂ n <;> simp [stepVal, h₁, h₂]
-      · exact ⟨k + 1, by linarith⟩
-      · exact ⟨k, by linarith⟩
-      · exact ⟨k, by linarith⟩
-      · exact ⟨k - 1, by linarith⟩
+    · exact ⟨k, by linarith⟩
+    · exact ⟨k + 1, by linarith⟩
+    · exact ⟨k - 1, by linarith⟩
+    · exact ⟨k, by linarith⟩
+    · exact ⟨k, by linarith⟩
+    · exact ⟨k - 1, by linarith⟩
+    · exact ⟨k + 1, by linarith⟩
+    · exact ⟨k, by linarith⟩
+    · exact ⟨k + 1, by linarith⟩
+    · exact ⟨k, by linarith⟩
+    · exact ⟨k, by linarith⟩
+    · exact ⟨k - 1, by linarith⟩
+    · exact ⟨k - 1, by linarith⟩
+    · exact ⟨k, by linarith⟩
+    · exact ⟨k, by linarith⟩
+    · exact ⟨k + 1, by linarith⟩
 
-/-- Predicate: agents following `p₁, p₂` with relative orientation `d` meet at time `t`. -/
-def meetsAt (d : Dir) (p₁ p₂ : Path) (t : ℕ) : Prop :=
-  sep d p₁ p₂ t = 0
+/-- Predicate: discrete walks `p₁, p₂` under orientation `o` meet at integer step `t`. -/
+def meetsAt (o : Orient) (p₁ p₂ : Path) (t : ℕ) : Prop :=
+  sep o p₁ p₂ t = 0
 
-/-- First meeting time in `ℕ∞` (`⊤` if they never meet). -/
-noncomputable def meetTime (d : Dir) (p₁ p₂ : Path) : ℕ∞ :=
-  sInf { n : ℕ∞ | ∃ t : ℕ, n = (t : ℕ∞) ∧ meetsAt d p₁ p₂ t }
+/-- First discrete meeting time in `ℕ∞` (`⊤` if they never meet). -/
+noncomputable def meetTime (o : Orient) (p₁ p₂ : Path) : ℕ∞ :=
+  sInf { n : ℕ∞ | ∃ t : ℕ, n = (t : ℕ∞) ∧ meetsAt o p₁ p₂ t }
 
-/-- No deterministic symmetric strategy can guarantee meeting when orientations match:
-if both agents follow the same path `p` with `Dir.same`, their separation stays `2` forever. -/
-theorem deterministic_impossible (p : Path) (t : ℕ) : ¬ meetsAt Dir.same p p t := by
+/-- Deterministic discrete impossibility under `.pp` (`(+1, +1)`). -/
+theorem deterministic_impossible_pp (p : Path) (t : ℕ) : ¬ meetsAt .pp p p t := by
   simp [meetsAt, sep]
 
-/-- Corollary: `meetTime Dir.same p p = ⊤` for every deterministic path `p`. -/
-theorem deterministic_meetTime_top (p : Path) : meetTime Dir.same p p = ⊤ := by
+/-- Deterministic discrete impossibility under `.mm` (`(-1, -1)`). -/
+theorem deterministic_impossible_mm (p : Path) (t : ℕ) : ¬ meetsAt .mm p p t := by
+  simp [meetsAt, sep]
+
+theorem deterministic_meetTime_top_pp (p : Path) : meetTime .pp p p = ⊤ := by
   unfold meetTime
-  have hEmpty : { n : ℕ∞ | ∃ t : ℕ, n = (t : ℕ∞) ∧ meetsAt Dir.same p p t } = ∅ := by
-    ext n
-    simp [deterministic_impossible]
+  have hEmpty : { n : ℕ∞ | ∃ t : ℕ, n = (t : ℕ∞) ∧ meetsAt .pp p p t } = ∅ := by
+    ext n; simp [deterministic_impossible_pp]
   rw [hEmpty, sInf_empty]
 
-/-- Cast `ℕ∞` to `ENNReal` preserving `⊤`. -/
-noncomputable def enatToENNReal (n : ℕ∞) : ENNReal :=
+theorem deterministic_meetTime_top_mm (p : Path) : meetTime .mm p p = ⊤ := by
+  unfold meetTime
+  have hEmpty : { n : ℕ∞ | ∃ t : ℕ, n = (t : ℕ∞) ∧ meetsAt .mm p p t } = ∅ := by
+    ext n; simp [deterministic_impossible_mm]
+  rw [hEmpty, sInf_empty]
+
+/-- Cast `ℕ∞` to `ℝ≥0∞` preserving `⊤`. -/
+noncomputable def enatToENNReal (n : ℕ∞) : ℝ≥0∞ :=
   match n with
   | ⊤ => ⊤
-  | (k : ℕ) => (k : ENNReal)
+  | (k : ℕ) => (k : ℝ≥0∞)
 
-/-- A finitely supported randomized symmetric strategy: a finite list of paths with
-non-negative real probabilities summing to `1`. -/
-structure Strategy where
-  support : List Path
-  probs : List ℝ
-  len_eq : support.length = probs.length
-  nonneg : ∀ p ∈ probs, 0 ≤ p
-  sum_one : probs.sum = 1
+/-- A general discrete randomized strategy is a probability measure on Cantor space
+`Path = ℕ → Bool` (equipped with its product `σ`-algebra). -/
+structure DiscreteStrategy where
+  measure : Measure Path
+  isProb : IsProbabilityMeasure measure
 
-/-- Expected meeting time of strategy `σ` under fixed relative orientation `d`. -/
-noncomputable def expectedMeetTimeDir (σ : Strategy) (d : Dir) : ENNReal :=
-  ((List.range σ.support.length).map fun i =>
-    ((List.range σ.support.length).map fun j =>
-      ENNReal.ofReal (σ.probs.getD i 0 * σ.probs.getD j 0) *
-      enatToENNReal (meetTime d (σ.support.getD i (fun _ => true))
-                                (σ.support.getD j (fun _ => true)))).sum).sum
+attribute [instance] DiscreteStrategy.isProb
 
-/-- Expected meeting time under uniformly random relative orientation (`1/2` same, `1/2` opp). -/
-noncomputable def expectedMeetTimeUniform (σ : Strategy) : ENNReal :=
-  (expectedMeetTimeDir σ Dir.same + expectedMeetTimeDir σ Dir.opp) / 2
+private lemma abs_stepVal (b : Bool) : |(stepVal b : ℝ)| = 1 := by
+  cases b <;> norm_num [stepVal]
 
-/-- Minimax expected meeting time over the two adversary relative orientations. -/
-noncomputable def minimaxTime (σ : Strategy) : ENNReal :=
-  max (expectedMeetTimeDir σ Dir.same) (expectedMeetTimeDir σ Dir.opp)
+private lemma abs_disp_sub_le (p : Path) {m n : ℕ} (h : m ≤ n) :
+    |(disp p n : ℝ) - (disp p m : ℝ)| ≤ (n : ℝ) - (m : ℝ) := by
+  induction n with
+  | zero =>
+    have hm : m = 0 := Nat.eq_zero_of_le_zero h
+    subst hm; simp
+  | succ k ih =>
+    by_cases hmk : m ≤ k
+    · have heq : (disp p (k + 1) : ℝ) - (disp p m : ℝ) =
+          ((disp p k : ℝ) - (disp p m : ℝ)) + (stepVal (p k) : ℝ) := by
+        simp only [disp, Int.cast_add]; ring
+      rw [heq]
+      calc |((disp p k : ℝ) - (disp p m : ℝ)) + (stepVal (p k) : ℝ)|
+          ≤ |(disp p k : ℝ) - (disp p m : ℝ)| + |(stepVal (p k) : ℝ)| := abs_add_le _ _
+        _ ≤ ((k : ℝ) - (m : ℝ)) + 1 := add_le_add (ih hmk) (by rw [abs_stepVal])
+        _ = ((k + 1 : ℕ) : ℝ) - (m : ℝ) := by push_cast; ring
+    · have hm : m = k + 1 := by omega
+      subst hm; simp
 
-/-- Symmetry lemma: if a strategy is orientation-balanced (equal expected meeting time
-under `Dir.same` and `Dir.opp`), its minimax time equals its uniform-orientation expectation. -/
-theorem minimax_eq_uniform_of_sym (σ : Strategy)
-    (hbal : expectedMeetTimeDir σ Dir.same = expectedMeetTimeDir σ Dir.opp) :
-    minimaxTime σ = expectedMeetTimeUniform σ := by
-  unfold minimaxTime expectedMeetTimeUniform
-  rw [hbal, max_self]
-  have h2 : (2 : ENNReal) ≠ 0 := by norm_num
-  have h2top : (2 : ENNReal) ≠ ⊤ := by norm_num
-  rw [← two_mul, mul_comm (2 : ENNReal), ENNReal.mul_div_cancel_right h2 h2top]
+/-- Piecewise-linear unit-speed interpolation of a discrete walk `p : Path`. -/
+noncomputable def pathPosNN (p : Path) (t : NNReal) : ℝ :=
+  let k := Nat.floor (t : ℝ)
+  (disp p k : ℝ) + ((t : ℝ) - (k : ℝ)) * (stepVal (p k) : ℝ)
 
-/-- The undirected symmetric rendezvous value `R^s` (Alpern 1995):
-infimum of `minimaxTime σ` over all randomized strategies `σ`. -/
-noncomputable def R_sym : ENNReal :=
-  sInf { v : ENNReal | ∃ σ : Strategy, v = minimaxTime σ }
+@[simp] lemma pathPosNN_natCast (p : Path) (k : ℕ) : pathPosNN p (k : NNReal) = (disp p k : ℝ) := by
+  simp [pathPosNN]
 
-/-- The directed-line symmetric rendezvous value `R_U` (known common orientation `Dir.same`,
-unknown starting cell): infimum of `expectedMeetTimeDir σ Dir.same` over all strategies `σ`. -/
-noncomputable def R_dir : ENNReal :=
-  sInf { v : ENNReal | ∃ σ : Strategy, v = expectedMeetTimeDir σ Dir.same }
+private lemma pathPosNN_abs_sub_le_of_le (p : Path) {t₁ t₂ : NNReal} (hle : t₁ ≤ t₂) :
+    |pathPosNN p t₂ - pathPosNN p t₁| ≤ (t₂ : ℝ) - (t₁ : ℝ) := by
+  let k₁ : ℕ := Nat.floor (t₁ : ℝ)
+  let k₂ : ℕ := Nat.floor (t₂ : ℝ)
+  have hp1 : pathPosNN p t₁ = (disp p k₁ : ℝ) + ((t₁ : ℝ) - (k₁ : ℝ)) * (stepVal (p k₁) : ℝ) := rfl
+  have hp2 : pathPosNN p t₂ = (disp p k₂ : ℝ) + ((t₂ : ℝ) - (k₂ : ℝ)) * (stepVal (p k₂) : ℝ) := rfl
+  have h1_le : (k₁ : ℝ) ≤ (t₁ : ℝ) := Nat.floor_le t₁.coe_nonneg
+  have h1_lt : (t₁ : ℝ) < (k₁ : ℝ) + 1 := Nat.lt_floor_add_one (t₁ : ℝ)
+  have h2_le : (k₂ : ℝ) ≤ (t₂ : ℝ) := Nat.floor_le t₂.coe_nonneg
+  have ht12 : (t₁ : ℝ) ≤ (t₂ : ℝ) := hle
+  have hk12 : k₁ ≤ k₂ := Nat.floor_mono ht12
+  by_cases heq : k₁ = k₂
+  · have hsub : pathPosNN p t₂ - pathPosNN p t₁ =
+        ((t₂ : ℝ) - (t₁ : ℝ)) * (stepVal (p k₁) : ℝ) := by
+      rw [hp1, hp2, ← heq]; ring
+    rw [hsub, abs_mul, abs_stepVal, mul_one, abs_of_nonneg (by linarith)]
+  · have hk_lt : k₁ + 1 ≤ k₂ := Nat.succ_le_of_lt (lt_of_le_of_ne hk12 heq)
+    have hsplit : pathPosNN p t₂ - pathPosNN p t₁ =
+        ((disp p (k₁ + 1) : ℝ) - pathPosNN p t₁) +
+        ((disp p k₂ : ℝ) - (disp p (k₁ + 1) : ℝ)) +
+        (pathPosNN p t₂ - (disp p k₂ : ℝ)) := by ring
+    have ha : |(disp p (k₁ + 1) : ℝ) - pathPosNN p t₁| = (k₁ : ℝ) + 1 - (t₁ : ℝ) := by
+      have : (disp p (k₁ + 1) : ℝ) - pathPosNN p t₁ =
+          ((k₁ : ℝ) + 1 - (t₁ : ℝ)) * (stepVal (p k₁) : ℝ) := by
+        rw [hp1]; simp only [disp, Int.cast_add]; ring
+      rw [this, abs_mul, abs_stepVal, mul_one, abs_of_nonneg (by linarith)]
+    have hb : |(disp p k₂ : ℝ) - (disp p (k₁ + 1) : ℝ)| ≤ (k₂ : ℝ) - ((k₁ : ℝ) + 1) := by
+      have h := abs_disp_sub_le p hk_lt
+      push_cast at h; exact h
+    have hc : |pathPosNN p t₂ - (disp p k₂ : ℝ)| = (t₂ : ℝ) - (k₂ : ℝ) := by
+      have : pathPosNN p t₂ - (disp p k₂ : ℝ) =
+          ((t₂ : ℝ) - (k₂ : ℝ)) * (stepVal (p k₂) : ℝ) := by
+        rw [hp2]; ring
+      rw [this, abs_mul, abs_stepVal, mul_one, abs_of_nonneg (by linarith)]
+    rw [hsplit]
+    calc |((disp p (k₁ + 1) : ℝ) - pathPosNN p t₁) +
+            ((disp p k₂ : ℝ) - (disp p (k₁ + 1) : ℝ)) +
+            (pathPosNN p t₂ - (disp p k₂ : ℝ))|
+        ≤ |((disp p (k₁ + 1) : ℝ) - pathPosNN p t₁) +
+            ((disp p k₂ : ℝ) - (disp p (k₁ + 1) : ℝ))| +
+            |pathPosNN p t₂ - (disp p k₂ : ℝ)| := abs_add_le _ _
+      _ ≤ (|(disp p (k₁ + 1) : ℝ) - pathPosNN p t₁| +
+            |(disp p k₂ : ℝ) - (disp p (k₁ + 1) : ℝ)|) +
+            |pathPosNN p t₂ - (disp p k₂ : ℝ)| := add_le_add_right (abs_add_le _ _) _
+      _ ≤ ((k₁ : ℝ) + 1 - (t₁ : ℝ) + ((k₂ : ℝ) - ((k₁ : ℝ) + 1))) + ((t₂ : ℝ) - (k₂ : ℝ)) := by
+            linarith
+      _ = (t₂ : ℝ) - (t₁ : ℝ) := by ring
 
-/-- Fundamental ordering: knowing the common orientation can only help (`R_dir ≤ R_sym`). -/
-theorem R_dir_le_R_sym : R_dir ≤ R_sym := by
-  unfold R_dir R_sym
-  apply le_sInf
-  rintro v ⟨σ, rfl⟩
-  exact le_trans (sInf_le ⟨σ, rfl⟩) (le_max_left _ _)
+/-- Embed a discrete unit-speed walk `p : Path` into continuous-time `PureStrategy`
+by piecewise-linear interpolation. -/
+noncomputable def pathToPure (p : Path) : PureStrategy where
+  pos := pathPosNN p
+  pos_zero := by simp [pathPosNN, disp]
+  lipschitz := LipschitzWith.mk_one fun t₁ t₂ => by
+    rw [Real.dist_eq, Subtype.dist_eq, Real.dist_eq]
+    rcases le_total t₁ t₂ with h | h
+    · rw [abs_sub_comm (pathPosNN p t₁), abs_sub_comm (t₁ : ℝ),
+        abs_of_nonneg (sub_nonneg.mpr h)]
+      exact pathPosNN_abs_sub_le_of_le p h
+    · rw [abs_of_nonneg (sub_nonneg.mpr h)]
+      exact pathPosNN_abs_sub_le_of_le p h
 
-/-- Any strategy `σ` certifies an upper bound on `R_sym`. -/
-theorem R_sym_le_of_strategy (σ : Strategy) : R_sym ≤ minimaxTime σ :=
-  sInf_le ⟨σ, rfl⟩
+private lemma sep_step_abs_le_two (o : Orient) (p₁ p₂ : Path) (k : ℕ) :
+    -2 ≤ sep o p₁ p₂ (k + 1) - sep o p₁ p₂ k ∧
+      sep o p₁ p₂ (k + 1) - sep o p₁ p₂ k ≤ 2 := by
+  cases o <;> simp only [sep, disp] <;>
+    cases p₁ k <;> cases p₂ k <;> simp [stepVal] <;> omega
 
-/-- Any uniform lower bound across all strategies certifies a lower bound on `R_sym`. -/
-theorem le_R_sym_of_forall (c : ENNReal) (h : ∀ σ : Strategy, c ≤ minimaxTime σ) :
-    c ≤ R_sym := by
-  unfold R_sym
-  apply le_sInf
-  rintro v ⟨σ, rfl⟩
-  exact h σ
+private lemma sep_real_interp (o : Orient) (p₁ p₂ : Path) (r : NNReal) :
+    2 + o.delta2 * pathPosNN p₂ r - o.delta1 * pathPosNN p₁ r =
+      (1 - ((r : ℝ) - (Nat.floor (r : ℝ) : ℝ))) * (sep o p₁ p₂ (Nat.floor (r : ℝ)) : ℝ) +
+      ((r : ℝ) - (Nat.floor (r : ℝ) : ℝ)) * (sep o p₁ p₂ (Nat.floor (r : ℝ) + 1) : ℝ) := by
+  cases o <;> simp only [Orient.delta1, Orient.delta2, pathPosNN, sep, disp, Int.cast_add,
+    Int.cast_sub, Int.cast_ofNat] <;> ring
+
+private lemma meetsAt_floor_of_pathToPure_eq (o : Orient) (p₁ p₂ : Path) (r : NNReal)
+    (h : o.delta1 * (pathToPure p₁).pos r = 2 + o.delta2 * (pathToPure p₂).pos r) :
+    meetsAt o p₁ p₂ (Nat.floor (r : ℝ)) := by
+  let k : ℕ := Nat.floor (r : ℝ)
+  let α : ℝ := (r : ℝ) - (k : ℝ)
+  have hα0 : 0 ≤ α := sub_nonneg.mpr (Nat.floor_le r.coe_nonneg)
+  have hα1 : α < 1 := by
+    have := Nat.lt_floor_add_one (r : ℝ); linarith
+  have hzero : (1 - α) * (sep o p₁ p₂ k : ℝ) + α * (sep o p₁ p₂ (k + 1) : ℝ) = 0 := by
+    have hi : 2 + o.delta2 * pathPosNN p₂ r - o.delta1 * pathPosNN p₁ r =
+        (1 - α) * (sep o p₁ p₂ k : ℝ) + α * (sep o p₁ p₂ (k + 1) : ℝ) :=
+      sep_real_interp o p₁ p₂ r
+    have h' : o.delta1 * pathPosNN p₁ r = 2 + o.delta2 * pathPosNN p₂ r := h
+    linarith
+  rcases even_sep o p₁ p₂ k with ⟨a, ha⟩
+  rcases even_sep o p₁ p₂ (k + 1) with ⟨b, hb⟩
+  have ⟨hstep_lo, hstep_hi⟩ := sep_step_abs_le_two o p₁ p₂ k
+  have hab : -1 ≤ b - a ∧ b - a ≤ 1 := by omega
+  have ha_real : (sep o p₁ p₂ k : ℝ) = 2 * (a : ℝ) := by
+    have : sep o p₁ p₂ k = 2 * a := by omega
+    rw [this]; push_cast; ring
+  have hb_real : (sep o p₁ p₂ (k + 1) : ℝ) = 2 * (b : ℝ) := by
+    have : sep o p₁ p₂ (k + 1) = 2 * b := by omega
+    rw [this]; push_cast; ring
+  rw [ha_real, hb_real] at hzero
+  have ha0 : a = 0 := by
+    rcases lt_trichotomy a 0 with hneg | rfl | hpos
+    · have hb_le : b ≤ 0 := by omega
+      have haR : (a : ℝ) ≤ -1 := by
+        have : a ≤ -1 := by omega
+        have hc : (a : ℝ) ≤ ((-1 : ℤ) : ℝ) := Int.cast_le.mpr this
+        simpa using hc
+      have hbR : (b : ℝ) ≤ 0 := Int.cast_nonpos.mpr hb_le
+      nlinarith
+    · rfl
+    · have hb_ge : 0 ≤ b := by omega
+      have haR : (1 : ℝ) ≤ (a : ℝ) := by
+        have : (1 : ℤ) ≤ a := by omega
+        have hc : ((1 : ℤ) : ℝ) ≤ (a : ℝ) := Int.cast_le.mpr this
+        simpa using hc
+      have hbR : (0 : ℝ) ≤ (b : ℝ) := Int.cast_nonneg.mpr hb_ge
+      nlinarith
+  change sep o p₁ p₂ k = 0
+  rw [ha, ha0]
+  rfl
+
+/-- **Exact No-Crossing Embedding Theorem**: for any discrete walks `p₁, p₂ : Path` and
+any of the four orientations `o : Orient`, the continuous-time meeting time of their
+piecewise-linear interpolations equals their discrete first meeting time. -/
+theorem orientedMeetingTime_pathToPure (o : Orient) (p₁ p₂ : Path) :
+    orientedMeetingTime o.delta1 o.delta2 (pathToPure p₁) (pathToPure p₂) =
+      enatToENNReal (meetTime o p₁ p₂) := by
+  classical
+  by_cases hex : ∃ t : ℕ, meetsAt o p₁ p₂ t
+  · set t₀ := Nat.find hex
+    have ht₀ : meetsAt o p₁ p₂ t₀ := Nat.find_spec hex
+    have hdisc : meetTime o p₁ p₂ = (t₀ : ℕ∞) := by
+      apply le_antisymm
+      · exact sInf_le ⟨t₀, rfl, ht₀⟩
+      · apply le_sInf
+        rintro _ ⟨t, rfl, ht⟩
+        exact Nat.cast_le.mpr (Nat.find_min' hex ht)
+    rw [hdisc]
+    change orientedMeetingTime o.delta1 o.delta2 (pathToPure p₁) (pathToPure p₂) = (t₀ : ℝ≥0∞)
+    apply le_antisymm
+    · refine sInf_le ⟨(t₀ : NNReal), by simp, ?_⟩
+      have hsep0 : (sep o p₁ p₂ t₀ : ℝ) = 0 := by
+        unfold meetsAt at ht₀; rw [ht₀, Int.cast_zero]
+      change o.delta1 * pathPosNN p₁ (t₀ : NNReal) = 2 + o.delta2 * pathPosNN p₂ (t₀ : NNReal)
+      rw [pathPosNN_natCast, pathPosNN_natCast]
+      cases o <;> simp only [Orient.delta1, Orient.delta2, sep, Int.cast_add, Int.cast_sub,
+        Int.cast_ofNat] at hsep0 ⊢ <;> linarith
+    · apply le_sInf
+      rintro _ ⟨r, rfl, hmeet⟩
+      have hfl : meetsAt o p₁ p₂ (Nat.floor (r : ℝ)) :=
+        meetsAt_floor_of_pathToPure_eq o p₁ p₂ r hmeet
+      have hle_nat : t₀ ≤ Nat.floor (r : ℝ) := Nat.find_min' hex hfl
+      have hle_nn : (t₀ : NNReal) ≤ r := by
+        change (t₀ : ℝ) ≤ (r : ℝ)
+        exact le_trans (Nat.cast_le.mpr hle_nat) (Nat.floor_le r.coe_nonneg)
+      have hcoe : ((t₀ : NNReal) : ℝ≥0∞) = (t₀ : ℝ≥0∞) := by simp
+      rw [← hcoe]
+      exact ENNReal.coe_le_coe.mpr hle_nn
+  · have hdisc : meetTime o p₁ p₂ = ⊤ := by
+      unfold meetTime
+      have hE : { n : ℕ∞ | ∃ t : ℕ, n = (t : ℕ∞) ∧ meetsAt o p₁ p₂ t } = ∅ := by
+        ext n; simp only [Set.mem_setOf_eq, Set.mem_empty_iff_false, iff_false]
+        rintro ⟨t, _, ht⟩; exact hex ⟨t, ht⟩
+      rw [hE, sInf_empty]
+    have hcont : orientedMeetingTime o.delta1 o.delta2 (pathToPure p₁) (pathToPure p₂) = ⊤ := by
+      unfold orientedMeetingTime
+      have hE : { t : ℝ≥0∞ | ∃ r : NNReal, t = (r : ℝ≥0∞) ∧
+          o.delta1 * (pathToPure p₁).pos r = 2 + o.delta2 * (pathToPure p₂).pos r } = ∅ := by
+        ext t; simp only [Set.mem_setOf_eq, Set.mem_empty_iff_false, iff_false]
+        rintro ⟨r, _, hmeet⟩
+        exact hex ⟨Nat.floor (r : ℝ), meetsAt_floor_of_pathToPure_eq o p₁ p₂ r hmeet⟩
+      rw [hE, sInf_empty]
+    rw [hdisc, hcont]
+    rfl
 
 end MathCS.SymmetricRendezvous
